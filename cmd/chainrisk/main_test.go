@@ -171,8 +171,12 @@ func TestRunErrorAndUsageExitCodes(t *testing.T) {
 		{name: "blast extra positional", args: []string{"blast", sampleSBOM, "extra.json", "--target=zlib"}, wantCode: ExitUsage},
 		{name: "sbom-info missing file on disk", args: []string{"sbom-info", "does-not-exist.json"}, wantCode: ExitError},
 		{name: "blast missing file on disk", args: []string{"blast", "does-not-exist.json", "--target=zlib"}, wantCode: ExitError},
-		{name: "sbom-info stdin marker accepted by parser", args: []string{"sbom-info", "-"}, wantCode: ExitError},
-		{name: "blast stdin marker accepted by parser", args: []string{"blast", "-", "--target=zlib"}, wantCode: ExitError},
+		{name: "sbom-info negative max-file-size", args: []string{"sbom-info", "--max-file-size=-1", sampleSBOM}, wantCode: ExitUsage},
+		{name: "blast negative max-file-size", args: []string{"blast", "--max-file-size=-1", "--target=zlib", sampleSBOM}, wantCode: ExitUsage},
+		{name: "sbom-info limit exceeded exits 4", args: []string{"sbom-info", "--max-file-size=8", sampleSBOM}, wantCode: ExitLimitExceeded},
+		{name: "blast limit exceeded exits 4", args: []string{"blast", "--max-file-size=8", "--target=zlib", sampleSBOM}, wantCode: ExitLimitExceeded},
+		{name: "sbom-info empty stdin errors cleanly", args: []string{"sbom-info", "-"}, wantCode: ExitError},
+		{name: "blast empty stdin errors cleanly", args: []string{"blast", "-", "--target=zlib"}, wantCode: ExitError},
 	}
 
 	for _, tc := range cases {
@@ -192,6 +196,27 @@ func TestRunErrorAndUsageExitCodes(t *testing.T) {
 				t.Errorf("stderr contains unsanitized control bytes: %q", stderr.String())
 			}
 		})
+	}
+}
+
+func TestRunStdinValidAndRootDirFlag(t *testing.T) {
+	data, err := os.ReadFile(sampleSBOM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"sbom-info", "-"}, bytes.NewReader(data), &stdout, &stderr); code != ExitOK {
+		t.Fatalf("stdin sbom-info exit = %d, stderr=%q", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"blast", "-", "--target=zlib"}, bytes.NewReader(data), &stdout, &stderr); code != ExitOK {
+		t.Fatalf("stdin blast exit = %d, stderr=%q", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"sbom-info", "--root-dir=../../testdata", "--no-follow", "sample.json"}, strings.NewReader(""), &stdout, &stderr); code != ExitOK {
+		t.Fatalf("root-dir sbom-info exit = %d, stderr=%q", code, stderr.String())
 	}
 }
 

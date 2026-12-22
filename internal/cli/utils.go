@@ -15,11 +15,48 @@ import (
 	"os"
 
 	"github.com/Chain-Risk/chainrisk/internal/sanitize"
+	"github.com/Chain-Risk/chainrisk/internal/sbom"
 )
 
-// Options controls CLI output behavior.
+// Options controls CLI input/output behavior.
 type Options struct {
-	NoColor bool
+	NoColor      bool
+	RootDir      string
+	NoFollow     bool
+	MaxFileBytes int64
+}
+
+func (o Options) parseOptions() sbom.ParseOptions {
+	po := sbom.DefaultParseOptions()
+	po.RootDir = o.RootDir
+	po.NoFollow = o.NoFollow
+	if o.MaxFileBytes > 0 {
+		po.MaxFileBytes = o.MaxFileBytes
+	}
+	return po
+}
+
+func loadSBOM(file string, stdin io.Reader, opts Options) (*sbom.SBOM, error) {
+	po := opts.parseOptions()
+	if file == "-" {
+		return sbom.ParseSBOMReader(stdin, po)
+	}
+	return sbom.ParseSBOMFile(file, po)
+}
+
+type sanitizedError struct {
+	msg   string
+	cause error
+}
+
+func (e sanitizedError) Error() string { return e.msg }
+func (e sanitizedError) Unwrap() error { return e.cause }
+
+func wrapParseErr(file string, err error) error {
+	return sanitizedError{
+		msg:   fmt.Sprintf("failed to parse SBOM %s: %s", sanitize.Terminal(file), sanitize.Terminal(err.Error())),
+		cause: err,
+	}
 }
 
 // IsColorDisabled reports whether color output must be disabled based on the

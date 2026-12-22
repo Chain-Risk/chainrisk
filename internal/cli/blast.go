@@ -10,27 +10,20 @@ http://www.apache.org/licenses/LICENSE-2.0
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 
 	"github.com/Chain-Risk/chainrisk/internal/graph"
 	"github.com/Chain-Risk/chainrisk/internal/sanitize"
-	"github.com/Chain-Risk/chainrisk/internal/sbom"
 )
 
-// RunBlast parses an SBOM file and prints the blast radius for target to stdout.
-// Stdin ("-") is reserved for Phase 2.
+// RunBlast parses an SBOM file (or stdin when file is "-") and prints the
+// blast radius for target to stdout.
 func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Writer, opts Options) error {
-	_ = stdin
 	_ = stderr
-	if file == "-" {
-		return errors.New("reading SBOM from stdin ('-') is not supported yet")
-	}
-
-	result, err := sbom.ParseSBOM(file)
+	result, err := loadSBOM(file, stdin, opts)
 	if err != nil {
-		return fmt.Errorf("failed to parse SBOM %s: %s", sanitize.Terminal(file), sanitize.Terminal(err.Error()))
+		return wrapParseErr(file, err)
 	}
 
 	g := graph.BuildGraph(result)
