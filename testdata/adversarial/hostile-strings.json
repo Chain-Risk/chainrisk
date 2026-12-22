@@ -1,0 +1,20 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-h1",
+      "name": "a\u001b[31m\u001b]0;title\u0007\u009b32m\r\n\u202e\u200b\u2066x\u2069"
+    },
+    {
+      "SPDXID": "SPDXRef-h2",
+      "name": "b\"]<script>alert(1)</script>`;%%{init:{\"theme\":\"dark\"}}%%|end"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-h2",
+      "relatedSpdxElement": "SPDXRef-h1",
+      "relationshipType": "DEPENDS_ON"
+    }
+  ]
+}
