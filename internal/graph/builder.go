@@ -23,9 +23,10 @@ type edgeKey struct {
 	to   string
 }
 
-// BuildGraph constructs a deterministic dependency graph keyed by SPDXID.
+// BuildGraph constructs a deterministic dependency graph keyed by package ID
+// from the format-agnostic SBOM Document IR.
 // Edge direction convention: Adjacency[A] contains B when A depends on B.
-func BuildGraph(s *sbom.SBOM, opts BuildOptions) (*Graph, error) {
+func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 	if s == nil {
 		return nil, errors.New("cannot build graph from nil SBOM")
 	}
@@ -41,10 +42,12 @@ func BuildGraph(s *sbom.SBOM, opts BuildOptions) (*Graph, error) {
 		PURLIndex: make(map[string][]string),
 		NameIndex: make(map[string][]string),
 		Diagnostics: GraphDiagnostics{
-			SpecVersion:    s.SPDXVersion,
+			Format:         s.Format,
+			SpecVersion:    s.SpecVersion,
 			Scope:          opts.Scope,
 			IncludedByType: make(map[string]int),
 			SkippedByType:  make(map[string]int),
+			Warnings:       append([]string(nil), s.Warnings...),
 		},
 	}
 

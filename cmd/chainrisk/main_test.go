@@ -325,3 +325,39 @@ func TestPhase4OutputsChokepointsDiffAndSafeOut(t *testing.T) {
 		}
 	}
 }
+
+func TestPhase5CycloneDXAndCrossFormatDiff(t *testing.T) {
+	cdxSample := "../../testdata/sample-cdx-1.6.json"
+	xmlSample := "../../testdata/sample.xml"
+
+	for _, args := range [][]string{
+		{"inspect", cdxSample},
+		{"inspect", "--input-format=cyclonedx", "--format=json", cdxSample},
+		{"blast", "--target=zlib", cdxSample},
+		{"chokepoints", "--top=2", cdxSample},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, strings.NewReader(""), &stdout, &stderr); code != ExitOK {
+			t.Errorf("args=%v exit=%d stderr=%q", args, code, stderr.String())
+		}
+	}
+
+	// Cross-format diff emits warning on stderr.
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"diff", sampleSBOM, cdxSample}, strings.NewReader(""), &stdout, &stderr); code != ExitOK {
+		t.Fatalf("cross-format diff exit=%d stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "cross-format diff") {
+		t.Errorf("expected cross-format diff warning, got stderr=%q", stderr.String())
+	}
+
+	// XML exits 1 with JSON-only hint.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"inspect", xmlSample}, strings.NewReader(""), &stdout, &stderr); code != ExitError {
+		t.Errorf("xml inspect exit=%d, want %d", code, ExitError)
+	}
+	if !strings.Contains(stderr.String(), "JSON") {
+		t.Errorf("expected JSON-only hint for XML, got stderr=%q", stderr.String())
+	}
+}

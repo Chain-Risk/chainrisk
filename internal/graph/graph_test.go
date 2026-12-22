@@ -21,8 +21,9 @@ import (
 )
 
 func TestBuildGraphRelationshipScopingAndDiagnostics(t *testing.T) {
-	doc := &sbom.SBOM{
-		SPDXVersion: "SPDX-2.3",
+	doc := &sbom.Document{
+		Format:      sbom.InputFormatSPDX,
+		SpecVersion: "SPDX-2.3",
 		Packages: []sbom.Package{
 			{SPDXID: "SPDXRef-app", Name: "app", VersionInfo: "1.0.0", ExternalRefs: []sbom.ExternalRef{{ReferenceType: "purl", ReferenceLocator: "pkg:golang/example/app@1.0.0"}}},
 			{SPDXID: "SPDXRef-lib", Name: "lib", VersionInfo: "2.0.0", ExternalRefs: []sbom.ExternalRef{{ReferenceType: "purl", ReferenceLocator: "pkg:golang/example/lib@2.0.0"}}},
@@ -107,7 +108,7 @@ func TestBuildGraphRelationshipScopingAndDiagnostics(t *testing.T) {
 
 func TestBuildGraphCollisionsDuplicatesAndLimits(t *testing.T) {
 	// Colliding names with distinct SPDXIDs must NOT merge.
-	doc := &sbom.SBOM{
+	doc := &sbom.Document{
 		Packages: []sbom.Package{
 			{SPDXID: "SPDXRef-lodash-1", Name: "lodash", VersionInfo: "4.17.20"},
 			{SPDXID: "SPDXRef-lodash-2", Name: "lodash", VersionInfo: "4.17.21"},
@@ -129,7 +130,7 @@ func TestBuildGraphCollisionsDuplicatesAndLimits(t *testing.T) {
 	}
 
 	// Duplicate SPDXID errors.
-	_, err = BuildGraph(&sbom.SBOM{
+	_, err = BuildGraph(&sbom.Document{
 		Packages: []sbom.Package{{SPDXID: "dup", Name: "a"}, {SPDXID: "dup", Name: "b"}},
 	}, DefaultBuildOptions())
 	if err == nil {
@@ -145,7 +146,7 @@ func TestBuildGraphCollisionsDuplicatesAndLimits(t *testing.T) {
 	if _, err := BuildGraph(doc, BuildOptions{MaxNodes: 2}); !errors.Is(err, ErrLimitExceeded) {
 		t.Errorf("expected ErrLimitExceeded for MaxNodes, got %v", err)
 	}
-	if _, err := BuildGraph(&sbom.SBOM{
+	if _, err := BuildGraph(&sbom.Document{
 		Packages: []sbom.Package{{SPDXID: "a", Name: "a"}, {SPDXID: "b", Name: "b"}, {SPDXID: "c", Name: "c"}},
 		Relationships: []sbom.Relationship{
 			{SpdxElementID: "a", RelatedSpdxElement: "b", RelationshipType: "DEPENDS_ON"},
@@ -157,7 +158,7 @@ func TestBuildGraphCollisionsDuplicatesAndLimits(t *testing.T) {
 }
 
 func TestResolveTarget(t *testing.T) {
-	doc := &sbom.SBOM{
+	doc := &sbom.Document{
 		Packages: []sbom.Package{
 			{SPDXID: "SPDXRef-z1", Name: "zlib", VersionInfo: "1.2.13", ExternalRefs: []sbom.ExternalRef{{ReferenceType: "purl", ReferenceLocator: "pkg:generic/zlib@1.2.13"}}},
 			{SPDXID: "SPDXRef-z2", Name: "zlib", VersionInfo: "1.3.1", ExternalRefs: []sbom.ExternalRef{{ReferenceType: "purl", ReferenceLocator: "pkg:generic/zlib@1.3.1"}}},
@@ -201,7 +202,7 @@ func TestResolveTarget(t *testing.T) {
 }
 
 func TestBlastRadiusCyclesDepthLimitsAndWriteTo(t *testing.T) {
-	doc := &sbom.SBOM{
+	doc := &sbom.Document{
 		Packages: []sbom.Package{
 			{SPDXID: "a", Name: "a"},
 			{SPDXID: "b", Name: "b"},

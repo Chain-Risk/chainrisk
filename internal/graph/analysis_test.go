@@ -18,7 +18,7 @@ import (
 )
 
 func TestChokepointsAndDiffGraphs(t *testing.T) {
-	baseDoc := &sbom.SBOM{
+	baseDoc := &sbom.Document{
 		Packages: []sbom.Package{
 			{SPDXID: "base-a", Name: "zlib", VersionInfo: "1.3.1"},
 			{SPDXID: "base-b", Name: "app", VersionInfo: "1.0.0"},
@@ -27,7 +27,7 @@ func TestChokepointsAndDiffGraphs(t *testing.T) {
 			{SpdxElementID: "base-b", RelatedSpdxElement: "base-a", RelationshipType: "DEPENDS_ON"},
 		},
 	}
-	headDoc := &sbom.SBOM{
+	headDoc := &sbom.Document{
 		Packages: []sbom.Package{
 			{SPDXID: "head-a", Name: "zlib", VersionInfo: "1.3.1"},
 			{SPDXID: "head-b", Name: "app", VersionInfo: "1.0.0"},

@@ -49,16 +49,22 @@ type Options struct {
 	Top                    int
 	FailOnNewHighImpact    int
 	HasFailOnNewHighImpact bool
+	InputFormat            string
 }
 
-func (o Options) parseOptions() sbom.ParseOptions {
+func (o Options) parseOptions() (sbom.ParseOptions, error) {
+	infmt, err := sbom.ParseInputFormat(o.InputFormat)
+	if err != nil {
+		return sbom.ParseOptions{}, err
+	}
 	po := sbom.DefaultParseOptions()
 	po.RootDir = o.RootDir
 	po.NoFollow = o.NoFollow
+	po.InputFormat = infmt
 	if o.MaxFileBytes > 0 {
 		po.MaxFileBytes = o.MaxFileBytes
 	}
-	return po
+	return po, nil
 }
 
 func (o Options) buildOptions() (graph.BuildOptions, error) {
@@ -81,12 +87,15 @@ func (o Options) formatType() (format.Format, error) {
 	return format.ParseFormat(o.Format)
 }
 
-func loadSBOM(file string, stdin io.Reader, opts Options) (*sbom.SBOM, error) {
-	po := opts.parseOptions()
-	if file == "-" {
-		return sbom.ParseSBOMReader(stdin, po)
+func loadSBOM(file string, stdin io.Reader, opts Options) (*sbom.Document, error) {
+	po, err := opts.parseOptions()
+	if err != nil {
+		return nil, err
 	}
-	return sbom.ParseSBOMFile(file, po)
+	if file == "-" {
+		return sbom.ParseDocumentReader(stdin, po)
+	}
+	return sbom.ParseDocumentFile(file, po)
 }
 
 func writeOutput(stdout io.Writer, data []byte, opts Options) error {
