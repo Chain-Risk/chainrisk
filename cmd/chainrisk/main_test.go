@@ -241,12 +241,87 @@ func TestHelpOutput(t *testing.T) {
 				t.Errorf("expected help on stderr with empty stdout, got stdout=%q", stdout.String())
 			}
 			help := stderr.String()
-			if !strings.Contains(help, "Exit Codes:") || !strings.Contains(help, "0  Success") || !strings.Contains(help, "2  Invalid usage or flags") {
+			if !strings.Contains(help, "Exit Codes:") || !strings.Contains(help, "0  Success") || (!strings.Contains(help, "2  Invalid usage or flags") && !strings.Contains(help, "2  Usage")) {
 				t.Errorf("help missing exit code docs: %q", help)
 			}
 			if args[0] != "version" && (!strings.Contains(help, "'-'") || !strings.Contains(help, "--no-color") || !strings.Contains(help, "NO_COLOR")) {
 				t.Errorf("help missing stdin/color docs: %q", help)
 			}
 		})
+	}
+}
+
+func TestPhase4OutputsChokepointsDiffAndSafeOut(t *testing.T) {
+	// JSON, SARIF, Mermaid, --show-paths, --quiet
+	for _, args := range [][]string{
+		{"inspect", "--format=json", "--quiet", sampleSBOM},
+		{"inspect", "--format=sarif", sampleSBOM},
+		{"inspect", "--format=mermaid", "--max-diagram-nodes=2", sampleSBOM},
+		{"blast", "--target=zlib", "--show-paths", sampleSBOM},
+		{"blast", "--target=zlib", "--format=json", sampleSBOM},
+		{"blast", "--target=zlib", "--format=sarif", sampleSBOM},
+		{"blast", "--target=zlib", "--format=mermaid", sampleSBOM},
+		{"chokepoints", "--top=2", sampleSBOM},
+		{"chokepoints", "--format=json", sampleSBOM},
+		{"diff", sampleSBOM, sampleSBOM},
+		{"diff", "--format=json", sampleSBOM, sampleSBOM},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, strings.NewReader(""), &stdout, &stderr); code != ExitOK {
+			t.Errorf("args=%v exit=%d want=0 stderr=%q", args, code, stderr.String())
+		}
+		if stdout.Len() == 0 {
+			t.Errorf("args=%v expected non-empty stdout", args)
+		}
+		if args[0] == "inspect" && len(args) > 2 && args[2] == "--quiet" && stderr.Len() != 0 {
+			t.Errorf("expected empty stderr with --quiet, got %q", stderr.String())
+		}
+	}
+
+	// Help text for new subcommands.
+	for _, cmd := range []string{"chokepoints", "diff"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{cmd, "--help"}, strings.NewReader(""), &stdout, &stderr); code != ExitOK {
+			t.Errorf("%s --help exit=%d", cmd, code)
+		}
+	}
+
+	// Reject stdin on both sides of diff.
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"diff", "-", "-"}, strings.NewReader(""), &stdout, &stderr); code != ExitUsage {
+		t.Errorf("diff - - exit=%d, want %d", code, ExitUsage)
+	}
+
+	// diff --fail-on-new-high-impact returns exit 3.
+	dir := t.TempDir()
+	base := filepath.Join(dir, "base.json")
+	head := filepath.Join(dir, "head.json")
+	_ = os.WriteFile(base, []byte(`{"packages":[{"SPDXID":"a","name":"a"}],"relationships":[]}`), 0o600)
+	_ = os.WriteFile(head, []byte(`{"packages":[{"SPDXID":"a","name":"a"},{"SPDXID":"b","name":"b"}],"relationships":[{"spdxElementId":"b","relatedSpdxElement":"a","relationshipType":"DEPENDS_ON"}]}`), 0o600)
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"diff", "--fail-on-new-high-impact=1", base, head}, strings.NewReader(""), &stdout, &stderr); code != ExitPolicyFailed {
+		t.Errorf("diff policy exit=%d, want %d (stderr=%q)", code, ExitPolicyFailed, stderr.String())
+	}
+
+	// --output atomic write succeeds and refuses symlink overwrite.
+	outFile := filepath.Join(dir, "out.json")
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"blast", "--target=zlib", "--format=json", "--output=" + outFile, sampleSBOM}, strings.NewReader(""), &stdout, &stderr); code != ExitOK {
+		t.Fatalf("--output write failed: exit=%d stderr=%q", code, stderr.String())
+	}
+	if _, err := os.Stat(outFile); err != nil {
+		t.Fatalf("expected output file: %v", err)
+	}
+
+	// Symlink check on Unix.
+	sym := filepath.Join(dir, "sym.json")
+	if err := os.Symlink(outFile, sym); err == nil {
+		stdout.Reset()
+		stderr.Reset()
+		if code := run([]string{"inspect", "--format=json", "--output=" + sym, sampleSBOM}, strings.NewReader(""), &stdout, &stderr); code != ExitError {
+			t.Errorf("expected symlink refusal exit 1, got %d (stderr=%q)", code, stderr.String())
+		}
 	}
 }

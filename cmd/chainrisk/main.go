@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/Chain-Risk/chainrisk/internal/cli"
+	"github.com/Chain-Risk/chainrisk/internal/format"
 	"github.com/Chain-Risk/chainrisk/internal/graph"
 	"github.com/Chain-Risk/chainrisk/internal/sanitize"
 	"github.com/Chain-Risk/chainrisk/internal/sbom"
@@ -142,9 +143,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "sbom-info", "inspect":
 		fs := newFlagSet("chainrisk " + command)
 		var opts cli.Options
-		registerInputFlags(fs, &opts, noColor)
+		registerCommonFlags(fs, &opts, noColor)
 
-		file, err := parseSingleFileAndFlags(fs, cmdArgs, inputValueFlags())
+		files, err := parseFilesAndFlags(fs, cmdArgs, 1, commonValueFlags())
 		if err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				writeSBOMInfoHelp(stderr)
@@ -159,8 +160,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeSBOMInfoHelp(stderr)
 			return ExitUsage
 		}
-		opts.NoColor = cli.IsColorDisabled(opts.NoColor)
-		if err := cli.RunSBOMInfo(file, stdin, stdout, stderr, opts); err != nil {
+		if err := cli.RunSBOMInfo(files[0], stdin, stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
 			return exitCodeForError(err)
 		}
@@ -169,7 +169,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "blast":
 		fs := newFlagSet("chainrisk blast")
 		var opts cli.Options
-		registerInputFlags(fs, &opts, noColor)
+		registerCommonFlags(fs, &opts, noColor)
 		var target uniqueStringFlag
 		var failOnImpact optionalIntFlag
 		fs.Var(&target, "target", "target dependency (SPDXID, PURL, name@version, or unique name)")
@@ -177,12 +177,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
 		fs.Var(&failOnImpact, "fail-on-impact", "exit 3 when total downstream impact >= N")
 
-		vf := inputValueFlags()
+		vf := commonValueFlags()
 		for _, k := range []string{"-target", "--target", "-max-depth", "--max-depth", "-timeout", "--timeout", "-fail-on-impact", "--fail-on-impact"} {
 			vf[k] = true
 		}
 
-		file, err := parseSingleFileAndFlags(fs, cmdArgs, vf)
+		files, err := parseFilesAndFlags(fs, cmdArgs, 1, vf)
 		if err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				writeBlastHelp(stderr)
@@ -209,9 +209,95 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		opts.HasFailOnImpact = failOnImpact.set
 		opts.FailOnImpact = failOnImpact.value
-		opts.NoColor = cli.IsColorDisabled(opts.NoColor)
 
-		if err := cli.RunBlast(file, target.value, stdin, stdout, stderr, opts); err != nil {
+		if err := cli.RunBlast(files[0], target.value, stdin, stdout, stderr, opts); err != nil {
+			writeError(stderr, err.Error())
+			return exitCodeForError(err)
+		}
+		return ExitOK
+
+	case "chokepoints":
+		fs := newFlagSet("chainrisk chokepoints")
+		var opts cli.Options
+		registerCommonFlags(fs, &opts, noColor)
+		fs.IntVar(&opts.Top, "top", 10, "number of top chokepoints to display")
+		fs.IntVar(&opts.MaxDepth, "max-depth", 0, "maximum BFS traversal depth (0 unlimited)")
+		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
+
+		vf := commonValueFlags()
+		for _, k := range []string{"-top", "--top", "-max-depth", "--max-depth", "-timeout", "--timeout"} {
+			vf[k] = true
+		}
+
+		files, err := parseFilesAndFlags(fs, cmdArgs, 1, vf)
+		if err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				writeChokepointsHelp(stderr)
+				return ExitOK
+			}
+			writeError(stderr, err.Error())
+			writeChokepointsHelp(stderr)
+			return ExitUsage
+		}
+		if err := validateCommonOptions(&opts); err != nil {
+			writeError(stderr, err.Error())
+			writeChokepointsHelp(stderr)
+			return ExitUsage
+		}
+		if opts.Top < 0 || opts.MaxDepth < 0 || opts.Timeout < 0 {
+			writeError(stderr, "--top, --max-depth, and --timeout must be >= 0")
+			writeChokepointsHelp(stderr)
+			return ExitUsage
+		}
+		if err := cli.RunChokepoints(files[0], stdin, stdout, stderr, opts); err != nil {
+			writeError(stderr, err.Error())
+			return exitCodeForError(err)
+		}
+		return ExitOK
+
+	case "diff":
+		fs := newFlagSet("chainrisk diff")
+		var opts cli.Options
+		registerCommonFlags(fs, &opts, noColor)
+		var failOnHigh optionalIntFlag
+		fs.Var(&failOnHigh, "fail-on-new-high-impact", "exit 3 when any new/increased package impact >= N")
+		fs.IntVar(&opts.MaxDepth, "max-depth", 0, "maximum BFS traversal depth (0 unlimited)")
+		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
+
+		vf := commonValueFlags()
+		for _, k := range []string{"-fail-on-new-high-impact", "--fail-on-new-high-impact", "-max-depth", "--max-depth", "-timeout", "--timeout"} {
+			vf[k] = true
+		}
+
+		files, err := parseFilesAndFlags(fs, cmdArgs, 2, vf)
+		if err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				writeDiffHelp(stderr)
+				return ExitOK
+			}
+			writeError(stderr, err.Error())
+			writeDiffHelp(stderr)
+			return ExitUsage
+		}
+		if err := validateCommonOptions(&opts); err != nil {
+			writeError(stderr, err.Error())
+			writeDiffHelp(stderr)
+			return ExitUsage
+		}
+		if opts.MaxDepth < 0 || opts.Timeout < 0 {
+			writeError(stderr, "--max-depth and --timeout must be >= 0")
+			writeDiffHelp(stderr)
+			return ExitUsage
+		}
+		if files[0] == "-" && files[1] == "-" {
+			writeError(stderr, "stdin '-' may only be used for one side of diff")
+			writeDiffHelp(stderr)
+			return ExitUsage
+		}
+		opts.HasFailOnNewHighImpact = failOnHigh.set
+		opts.FailOnNewHighImpact = failOnHigh.value
+
+		if err := cli.RunDiff(files[0], files[1], stdin, stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
 			return exitCodeForError(err)
 		}
@@ -224,41 +310,60 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 }
 
-func registerInputFlags(fs *flag.FlagSet, opts *cli.Options, defaultNoColor bool) {
+func registerCommonFlags(fs *flag.FlagSet, opts *cli.Options, defaultNoColor bool) {
+	opts.ToolVersion = Version
 	fs.BoolVar(&opts.NoColor, "no-color", defaultNoColor, "disable colored output")
-	fs.StringVar(&opts.RootDir, "root-dir", "", "confine file reads to directory (os.Root)")
+	fs.StringVar(&opts.RootDir, "root-dir", "", "confine file reads/writes to directory (os.Root)")
 	fs.BoolVar(&opts.NoFollow, "no-follow", false, "refuse to follow symlinks on input files")
 	fs.Int64Var(&opts.MaxFileBytes, "max-file-size", 0, "max SBOM input size in bytes (0 uses 64 MiB default)")
 	fs.StringVar(&opts.Scope, "scope", string(graph.ScopeRuntime), "dependency scope: runtime, dev, build, all")
 	fs.IntVar(&opts.MaxNodes, "max-nodes", 0, "max graph nodes (0 uses 250000 default)")
 	fs.IntVar(&opts.MaxEdges, "max-edges", 0, "max graph edges (0 uses 1000000 default)")
+	fs.StringVar(&opts.Format, "format", string(format.FormatText), "output format: text, json, sarif, mermaid")
+	fs.BoolVar(&opts.ShowPaths, "show-paths", false, "include shortest paths in text blast output")
+	fs.BoolVar(&opts.Quiet, "quiet", false, "suppress non-fatal diagnostic warnings on stderr")
+	fs.StringVar(&opts.Output, "output", "", "write output to path (atomic, symlink-safe) or '-' for stdout")
+	fs.IntVar(&opts.MaxDiagramNodes, "max-diagram-nodes", format.DefaultMaxDiagramNodes, "max nodes in Mermaid diagrams")
 }
 
 func validateCommonOptions(opts *cli.Options) error {
+	opts.NoColor = cli.IsColorDisabled(opts.NoColor)
 	if opts.MaxFileBytes < 0 {
 		return errors.New("--max-file-size must be >= 0")
 	}
 	if opts.MaxNodes < 0 || opts.MaxEdges < 0 {
 		return errors.New("--max-nodes and --max-edges must be >= 0")
 	}
+	if opts.MaxDiagramNodes < 0 {
+		return errors.New("--max-diagram-nodes must be >= 0")
+	}
 	if _, err := graph.ParseScope(opts.Scope); err != nil {
+		return err
+	}
+	if _, err := format.ParseFormat(opts.Format); err != nil {
 		return err
 	}
 	return nil
 }
 
-func inputValueFlags() map[string]bool {
+func commonValueFlags() map[string]bool {
 	return map[string]bool{
-		"-root-dir":       true,
-		"--root-dir":      true,
-		"-max-file-size":  true,
-		"--max-file-size": true,
-		"-scope":          true,
-		"--scope":         true,
-		"-max-nodes":      true,
-		"--max-nodes":     true,
-		"-max-edges":      true,
-		"--max-edges":     true,
+		"-root-dir":           true,
+		"--root-dir":          true,
+		"-max-file-size":      true,
+		"--max-file-size":     true,
+		"-scope":              true,
+		"--scope":             true,
+		"-max-nodes":          true,
+		"--max-nodes":         true,
+		"-max-edges":          true,
+		"--max-edges":         true,
+		"-format":             true,
+		"--format":            true,
+		"-output":             true,
+		"--output":            true,
+		"-max-diagram-nodes":  true,
+		"--max-diagram-nodes": true,
 	}
 }
 
@@ -279,43 +384,51 @@ func newFlagSet(name string) *flag.FlagSet {
 	return fs
 }
 
-// parseSingleFileAndFlags parses a single required <file> argument (allowing
-// single "-" for stdin and flag-shaped filenames after "--") while permitting
-// known flags either before or after <file>.
-func parseSingleFileAndFlags(fs *flag.FlagSet, args []string, valueFlags map[string]bool) (string, error) {
-	if err := fs.Parse(args); err != nil {
-		return "", err
+// parseFilesAndFlags parses exactly wantFiles required positional <file> arguments
+// (allowing single "-" for stdin and flag-shaped filenames after "--") while
+// permitting known flags either before or after positional arguments.
+func parseFilesAndFlags(fs *flag.FlagSet, args []string, wantFiles int, valueFlags map[string]bool) ([]string, error) {
+	files := make([]string, 0, wantFiles)
+	cur := args
+	afterDoubleDash := false
+
+	for len(files) < wantFiles {
+		if !afterDoubleDash {
+			if err := fs.Parse(cur); err != nil {
+				return nil, err
+			}
+			rest := fs.Args()
+			if len(rest) == 0 {
+				return nil, fmt.Errorf("missing <file> argument (%d required)", wantFiles)
+			}
+			consumed := len(cur) - len(rest)
+			afterDoubleDash = stoppedAtTerminator(cur, consumed, valueFlags)
+			cur = rest
+		} else if len(cur) == 0 {
+			return nil, fmt.Errorf("missing <file> argument (%d required)", wantFiles)
+		}
+
+		f := cur[0]
+		if !afterDoubleDash && f != "-" && strings.HasPrefix(f, "-") {
+			return nil, fmt.Errorf("invalid file argument %s (use -- before flag-shaped filenames)", f)
+		}
+		files = append(files, f)
+		cur = cur[1:]
 	}
 
-	rest := fs.Args()
-	if len(rest) == 0 {
-		return "", errors.New("missing <file> argument")
+	if len(cur) == 0 {
+		return files, nil
 	}
-
-	consumed := len(args) - len(rest)
-	afterDoubleDash := stoppedAtTerminator(args, consumed, valueFlags)
-
-	file := rest[0]
-	if !afterDoubleDash && file != "-" && strings.HasPrefix(file, "-") {
-		return "", fmt.Errorf("invalid file argument %s (use -- before flag-shaped filenames)", file)
-	}
-
-	trailing := rest[1:]
-	if len(trailing) == 0 {
-		return file, nil
-	}
-
 	if afterDoubleDash {
-		return "", fmt.Errorf("unexpected argument: %s", trailing[0])
+		return nil, fmt.Errorf("unexpected argument: %s", cur[0])
 	}
-
-	if err := fs.Parse(trailing); err != nil {
-		return "", err
+	if err := fs.Parse(cur); err != nil {
+		return nil, err
 	}
 	if extra := fs.Args(); len(extra) > 0 {
-		return "", fmt.Errorf("unexpected argument: %s", extra[0])
+		return nil, fmt.Errorf("unexpected argument: %s", extra[0])
 	}
-	return file, nil
+	return files, nil
 }
 
 func stoppedAtTerminator(args []string, consumed int, valueFlags map[string]bool) bool {
@@ -340,6 +453,8 @@ Commands:
   sbom-info <file>              Inspect SBOM packages and dependency graph
   inspect <file>                Alias for sbom-info
   blast <file> --target=<dep>   Analyze downstream blast radius for a dependency
+  chokepoints <file>            Rank highest-impact packages in the graph
+  diff <base> <head>            Compare downstream impact between two SBOMs
   version                       Print version, commit, and build date
 
 Global Flags:
@@ -347,14 +462,14 @@ Global Flags:
   -h, --help                    Show help
 
 Input:
-  Use '-' as <file> to read from stdin.
+  Use '-' as <file> to read from stdin (one side only for diff).
   Use '--' before filenames that begin with '-'.
 
 Exit Codes:
   0  Success
   1  Runtime, parse, or analysis error (including unknown/ambiguous target)
   2  Invalid usage or flags
-  3  Policy threshold failed (e.g. --fail-on-impact uses >= N)
+  3  Policy threshold failed (uses >= N)
   4  Configured resource limit or timeout exceeded
 `)
 }
@@ -365,8 +480,12 @@ func writeSBOMInfoHelp(w io.Writer) {
   chainrisk inspect [options] <file>
 
 Options:
+  --format=<fmt>           Output format: text, json, sarif, mermaid (default: text)
+  --output=<path>          Write output atomically to <path>, or '-' for stdout
+  --max-diagram-nodes=<N>  Max nodes in Mermaid output (default: 50)
+  --quiet                  Suppress non-fatal warnings on stderr
   --scope=<scope>          Dependency scope: runtime, dev, build, all (default: runtime)
-  --root-dir=<dir>         Confine input file reads to <dir> (relative path required)
+  --root-dir=<dir>         Confine input/output paths to <dir> (relative path required)
   --no-follow              Refuse to follow symlinks on input files
   --max-file-size=<bytes>  Maximum input size in bytes (default: 67108864 / 64 MiB)
   --max-nodes=<N>          Maximum graph nodes (default: 250000)
@@ -375,15 +494,10 @@ Options:
   -h, --help               Show help
 
 Input:
-  <file>        Path to SPDX JSON file, or '-' to read from stdin.
-                Use '--' before filenames that begin with '-'.
+  <file>  Path to SPDX JSON file, or '-' for stdin. Use '--' before flag-shaped names.
 
 Exit Codes:
-  0  Success
-  1  Runtime, parse, or analysis error
-  2  Invalid usage or flags
-  3  Policy threshold failed
-  4  Configured resource limit or timeout exceeded
+  0  Success | 1  Error | 2  Usage | 3  Policy failed | 4  Limit exceeded
 `)
 }
 
@@ -394,11 +508,16 @@ func writeBlastHelp(w io.Writer) {
 
 Options:
   --target=<dep>           Target dependency (SPDXID, PURL, name@version, or unique name; required once)
+  --format=<fmt>           Output format: text, json, sarif, mermaid (default: text)
+  --output=<path>          Write output atomically to <path>, or '-' for stdout
+  --show-paths             Print shortest impact paths in text output
+  --max-diagram-nodes=<N>  Max nodes in Mermaid output (default: 50)
+  --quiet                  Suppress non-fatal warnings on stderr
   --scope=<scope>          Dependency scope: runtime, dev, build, all (default: runtime)
   --max-depth=<N>          Maximum BFS traversal depth (0 unlimited)
   --timeout=<dur>          Traversal timeout, e.g. 5s (0 unlimited)
   --fail-on-impact=<N>     Exit 3 when total downstream impact >= N (excludes target)
-  --root-dir=<dir>         Confine input file reads to <dir> (relative path required)
+  --root-dir=<dir>         Confine input/output paths to <dir> (relative path required)
   --no-follow              Refuse to follow symlinks on input files
   --max-file-size=<bytes>  Maximum input size in bytes (default: 67108864 / 64 MiB)
   --max-nodes=<N>          Maximum graph nodes (default: 250000)
@@ -407,15 +526,65 @@ Options:
   -h, --help               Show help
 
 Input:
-  <file>           Path to SPDX JSON file, or '-' to read from stdin.
-                   Use '--' before filenames that begin with '-'.
+  <file>  Path to SPDX JSON file, or '-' for stdin. Use '--' before flag-shaped names.
 
 Exit Codes:
-  0  Success
-  1  Runtime, parse, or analysis error (including unknown/ambiguous target)
-  2  Invalid usage or flags
-  3  Policy threshold failed (--fail-on-impact uses >= N)
-  4  Configured resource limit or timeout exceeded
+  0  Success | 1  Error | 2  Usage | 3  Policy failed (>= N) | 4  Limit exceeded
+`)
+}
+
+func writeChokepointsHelp(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  chainrisk chokepoints [options] <file>
+
+Options:
+  --top=<N>                Number of top chokepoints to show (default: 10)
+  --format=<fmt>           Output format: text, json, sarif, mermaid (default: text)
+  --output=<path>          Write output atomically to <path>, or '-' for stdout
+  --max-diagram-nodes=<N>  Max nodes in Mermaid output (default: 50)
+  --quiet                  Suppress non-fatal warnings on stderr
+  --scope=<scope>          Dependency scope: runtime, dev, build, all (default: runtime)
+  --max-depth=<N>          Maximum BFS traversal depth (0 unlimited)
+  --timeout=<dur>          Traversal timeout, e.g. 5s (0 unlimited)
+  --root-dir=<dir>         Confine input/output paths to <dir> (relative path required)
+  --no-follow              Refuse to follow symlinks on input files
+  --max-file-size=<bytes>  Maximum input size in bytes (default: 67108864 / 64 MiB)
+  --max-nodes=<N>          Maximum graph nodes (default: 250000)
+  --max-edges=<N>          Maximum graph edges (default: 1000000)
+  --no-color               Disable colored output (also respects NO_COLOR)
+  -h, --help               Show help
+
+Exit Codes:
+  0  Success | 1  Error | 2  Usage | 3  Policy failed | 4  Limit exceeded
+`)
+}
+
+func writeDiffHelp(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  chainrisk diff [options] <base> <head>
+
+Options:
+  --fail-on-new-high-impact=<N>  Exit 3 when any new/increased package impact >= N
+  --format=<fmt>                 Output format: text, json, sarif, mermaid (default: text)
+  --output=<path>                Write output atomically to <path>, or '-' for stdout
+  --max-diagram-nodes=<N>        Max nodes in Mermaid output (default: 50)
+  --quiet                        Suppress non-fatal warnings on stderr
+  --scope=<scope>                Dependency scope: runtime, dev, build, all (default: runtime)
+  --max-depth=<N>                Maximum BFS traversal depth (0 unlimited)
+  --timeout=<dur>                Traversal timeout, e.g. 5s (0 unlimited)
+  --root-dir=<dir>               Confine input/output paths to <dir> (relative path required)
+  --no-follow                    Refuse to follow symlinks on input files
+  --max-file-size=<bytes>        Maximum input size in bytes (default: 67108864 / 64 MiB)
+  --max-nodes=<N>                Maximum graph nodes (default: 250000)
+  --max-edges=<N>                Maximum graph edges (default: 1000000)
+  --no-color                     Disable colored output (also respects NO_COLOR)
+  -h, --help                     Show help
+
+Input:
+  '-' may be used for either <base> or <head>, not both.
+
+Exit Codes:
+  0  Success | 1  Error | 2  Usage | 3  Policy failed (>= N) | 4  Limit exceeded
 `)
 }
 

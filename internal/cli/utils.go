@@ -17,7 +17,9 @@ import (
 	"sort"
 	"time"
 
+	"github.com/Chain-Risk/chainrisk/internal/format"
 	"github.com/Chain-Risk/chainrisk/internal/graph"
+	"github.com/Chain-Risk/chainrisk/internal/safeout"
 	"github.com/Chain-Risk/chainrisk/internal/sanitize"
 	"github.com/Chain-Risk/chainrisk/internal/sbom"
 )
@@ -27,17 +29,26 @@ var ErrPolicyFailed = errors.New("policy check failed")
 
 // Options controls CLI input, graph, policy, and output behavior.
 type Options struct {
-	NoColor         bool
-	RootDir         string
-	NoFollow        bool
-	MaxFileBytes    int64
-	Scope           string
-	MaxNodes        int
-	MaxEdges        int
-	MaxDepth        int
-	Timeout         time.Duration
-	FailOnImpact    int
-	HasFailOnImpact bool
+	NoColor                bool
+	RootDir                string
+	NoFollow               bool
+	MaxFileBytes           int64
+	Scope                  string
+	MaxNodes               int
+	MaxEdges               int
+	MaxDepth               int
+	Timeout                time.Duration
+	FailOnImpact           int
+	HasFailOnImpact        bool
+	Format                 string
+	ShowPaths              bool
+	Quiet                  bool
+	Output                 string
+	MaxDiagramNodes        int
+	ToolVersion            string
+	Top                    int
+	FailOnNewHighImpact    int
+	HasFailOnNewHighImpact bool
 }
 
 func (o Options) parseOptions() sbom.ParseOptions {
@@ -66,12 +77,27 @@ func (o Options) buildOptions() (graph.BuildOptions, error) {
 	return bo, nil
 }
 
+func (o Options) formatType() (format.Format, error) {
+	return format.ParseFormat(o.Format)
+}
+
 func loadSBOM(file string, stdin io.Reader, opts Options) (*sbom.SBOM, error) {
 	po := opts.parseOptions()
 	if file == "-" {
 		return sbom.ParseSBOMReader(stdin, po)
 	}
 	return sbom.ParseSBOMFile(file, po)
+}
+
+func writeOutput(stdout io.Writer, data []byte, opts Options) error {
+	if opts.Output == "" || opts.Output == "-" {
+		_, err := stdout.Write(data)
+		return err
+	}
+	if err := safeout.WriteFile(opts.Output, data, safeout.WriteOptions{RootDir: opts.RootDir, Perm: 0o600}); err != nil {
+		return wrapSanitizedErr(fmt.Errorf("failed to write output %s: %w", sanitize.Terminal(opts.Output), err))
+	}
+	return nil
 }
 
 type sanitizedError struct {
@@ -99,7 +125,10 @@ func wrapSanitizedErr(err error) error {
 	}
 }
 
-func writeWarnings(stderr io.Writer, warnings []string) {
+func writeWarnings(stderr io.Writer, warnings []string, quiet bool) {
+	if quiet {
+		return
+	}
 	for _, w := range warnings {
 		_, _ = fmt.Fprintf(stderr, "Warning: %s\n", sanitize.Terminal(w))
 	}
