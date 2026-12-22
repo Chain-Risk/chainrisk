@@ -16,9 +16,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/Chain-Risk/chainrisk/internal/cli"
+	"github.com/Chain-Risk/chainrisk/internal/graph"
 	"github.com/Chain-Risk/chainrisk/internal/sanitize"
 	"github.com/Chain-Risk/chainrisk/internal/sbom"
 )
@@ -35,8 +37,8 @@ const (
 	ExitOK            = 0 // Success
 	ExitError         = 1 // Runtime, parse, or analysis error
 	ExitUsage         = 2 // Invalid CLI usage or flags
-	ExitPolicyFailed  = 3 // Reserved: policy check failed
-	ExitLimitExceeded = 4 // Configured resource limit exceeded
+	ExitPolicyFailed  = 3 // Policy threshold failed
+	ExitLimitExceeded = 4 // Configured resource limit or timeout exceeded
 )
 
 // uniqueStringFlag enforces that a string flag is specified at most once.
@@ -45,9 +47,7 @@ type uniqueStringFlag struct {
 	value string
 }
 
-func (f *uniqueStringFlag) String() string {
-	return f.value
-}
+func (f *uniqueStringFlag) String() string { return f.value }
 
 func (f *uniqueStringFlag) Set(val string) error {
 	if f.set {
@@ -55,6 +55,31 @@ func (f *uniqueStringFlag) Set(val string) error {
 	}
 	f.set = true
 	f.value = val
+	return nil
+}
+
+type optionalIntFlag struct {
+	set   bool
+	value int
+}
+
+func (f *optionalIntFlag) String() string {
+	if !f.set {
+		return ""
+	}
+	return strconv.Itoa(f.value)
+}
+
+func (f *optionalIntFlag) Set(val string) error {
+	n, err := strconv.Atoi(val)
+	if err != nil {
+		return fmt.Errorf("invalid integer value %q", val)
+	}
+	if n < 0 {
+		return errors.New("value must be >= 0")
+	}
+	f.set = true
+	f.value = n
 	return nil
 }
 
@@ -129,8 +154,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeSBOMInfoHelp(stderr)
 			return ExitUsage
 		}
-		if opts.MaxFileBytes < 0 {
-			writeError(stderr, "--max-file-size must be >= 0")
+		if err := validateCommonOptions(&opts); err != nil {
+			writeError(stderr, err.Error())
 			writeSBOMInfoHelp(stderr)
 			return ExitUsage
 		}
@@ -146,11 +171,16 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		var opts cli.Options
 		registerInputFlags(fs, &opts, noColor)
 		var target uniqueStringFlag
-		fs.Var(&target, "target", "target dependency name")
+		var failOnImpact optionalIntFlag
+		fs.Var(&target, "target", "target dependency (SPDXID, PURL, name@version, or unique name)")
+		fs.IntVar(&opts.MaxDepth, "max-depth", 0, "maximum BFS traversal depth (0 unlimited)")
+		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
+		fs.Var(&failOnImpact, "fail-on-impact", "exit 3 when total downstream impact >= N")
 
 		vf := inputValueFlags()
-		vf["-target"] = true
-		vf["--target"] = true
+		for _, k := range []string{"-target", "--target", "-max-depth", "--max-depth", "-timeout", "--timeout", "-fail-on-impact", "--fail-on-impact"} {
+			vf[k] = true
+		}
 
 		file, err := parseSingleFileAndFlags(fs, cmdArgs, vf)
 		if err != nil {
@@ -162,8 +192,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeBlastHelp(stderr)
 			return ExitUsage
 		}
-		if opts.MaxFileBytes < 0 {
-			writeError(stderr, "--max-file-size must be >= 0")
+		if err := validateCommonOptions(&opts); err != nil {
+			writeError(stderr, err.Error())
+			writeBlastHelp(stderr)
+			return ExitUsage
+		}
+		if opts.MaxDepth < 0 || opts.Timeout < 0 {
+			writeError(stderr, "--max-depth and --timeout must be >= 0")
 			writeBlastHelp(stderr)
 			return ExitUsage
 		}
@@ -172,8 +207,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeBlastHelp(stderr)
 			return ExitUsage
 		}
-
+		opts.HasFailOnImpact = failOnImpact.set
+		opts.FailOnImpact = failOnImpact.value
 		opts.NoColor = cli.IsColorDisabled(opts.NoColor)
+
 		if err := cli.RunBlast(file, target.value, stdin, stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
 			return exitCodeForError(err)
@@ -192,6 +229,22 @@ func registerInputFlags(fs *flag.FlagSet, opts *cli.Options, defaultNoColor bool
 	fs.StringVar(&opts.RootDir, "root-dir", "", "confine file reads to directory (os.Root)")
 	fs.BoolVar(&opts.NoFollow, "no-follow", false, "refuse to follow symlinks on input files")
 	fs.Int64Var(&opts.MaxFileBytes, "max-file-size", 0, "max SBOM input size in bytes (0 uses 64 MiB default)")
+	fs.StringVar(&opts.Scope, "scope", string(graph.ScopeRuntime), "dependency scope: runtime, dev, build, all")
+	fs.IntVar(&opts.MaxNodes, "max-nodes", 0, "max graph nodes (0 uses 250000 default)")
+	fs.IntVar(&opts.MaxEdges, "max-edges", 0, "max graph edges (0 uses 1000000 default)")
+}
+
+func validateCommonOptions(opts *cli.Options) error {
+	if opts.MaxFileBytes < 0 {
+		return errors.New("--max-file-size must be >= 0")
+	}
+	if opts.MaxNodes < 0 || opts.MaxEdges < 0 {
+		return errors.New("--max-nodes and --max-edges must be >= 0")
+	}
+	if _, err := graph.ParseScope(opts.Scope); err != nil {
+		return err
+	}
+	return nil
 }
 
 func inputValueFlags() map[string]bool {
@@ -200,14 +253,24 @@ func inputValueFlags() map[string]bool {
 		"--root-dir":      true,
 		"-max-file-size":  true,
 		"--max-file-size": true,
+		"-scope":          true,
+		"--scope":         true,
+		"-max-nodes":      true,
+		"--max-nodes":     true,
+		"-max-edges":      true,
+		"--max-edges":     true,
 	}
 }
 
 func exitCodeForError(err error) int {
-	if errors.Is(err, sbom.ErrLimitExceeded) {
+	switch {
+	case errors.Is(err, cli.ErrPolicyFailed):
+		return ExitPolicyFailed
+	case errors.Is(err, sbom.ErrLimitExceeded), errors.Is(err, graph.ErrLimitExceeded):
 		return ExitLimitExceeded
+	default:
+		return ExitError
 	}
-	return ExitError
 }
 
 func newFlagSet(name string) *flag.FlagSet {
@@ -276,7 +339,7 @@ func writeRootHelp(w io.Writer) {
 Commands:
   sbom-info <file>              Inspect SBOM packages and dependency graph
   inspect <file>                Alias for sbom-info
-  blast <file> --target=<dep>   Analyze blast radius for a dependency
+  blast <file> --target=<dep>   Analyze downstream blast radius for a dependency
   version                       Print version, commit, and build date
 
 Global Flags:
@@ -289,10 +352,10 @@ Input:
 
 Exit Codes:
   0  Success
-  1  Runtime, parse, or analysis error
+  1  Runtime, parse, or analysis error (including unknown/ambiguous target)
   2  Invalid usage or flags
-  3  Policy failed (reserved)
-  4  Limit exceeded
+  3  Policy threshold failed (e.g. --fail-on-impact uses >= N)
+  4  Configured resource limit or timeout exceeded
 `)
 }
 
@@ -302,9 +365,12 @@ func writeSBOMInfoHelp(w io.Writer) {
   chainrisk inspect [options] <file>
 
 Options:
+  --scope=<scope>          Dependency scope: runtime, dev, build, all (default: runtime)
   --root-dir=<dir>         Confine input file reads to <dir> (relative path required)
   --no-follow              Refuse to follow symlinks on input files
   --max-file-size=<bytes>  Maximum input size in bytes (default: 67108864 / 64 MiB)
+  --max-nodes=<N>          Maximum graph nodes (default: 250000)
+  --max-edges=<N>          Maximum graph edges (default: 1000000)
   --no-color               Disable colored output (also respects NO_COLOR)
   -h, --help               Show help
 
@@ -316,8 +382,8 @@ Exit Codes:
   0  Success
   1  Runtime, parse, or analysis error
   2  Invalid usage or flags
-  3  Policy failed (reserved)
-  4  Limit exceeded
+  3  Policy threshold failed
+  4  Configured resource limit or timeout exceeded
 `)
 }
 
@@ -327,10 +393,16 @@ func writeBlastHelp(w io.Writer) {
   chainrisk blast [options] --target <dependency> <file>
 
 Options:
-  --target=<dep>           Target dependency name (required; may only be specified once)
+  --target=<dep>           Target dependency (SPDXID, PURL, name@version, or unique name; required once)
+  --scope=<scope>          Dependency scope: runtime, dev, build, all (default: runtime)
+  --max-depth=<N>          Maximum BFS traversal depth (0 unlimited)
+  --timeout=<dur>          Traversal timeout, e.g. 5s (0 unlimited)
+  --fail-on-impact=<N>     Exit 3 when total downstream impact >= N (excludes target)
   --root-dir=<dir>         Confine input file reads to <dir> (relative path required)
   --no-follow              Refuse to follow symlinks on input files
   --max-file-size=<bytes>  Maximum input size in bytes (default: 67108864 / 64 MiB)
+  --max-nodes=<N>          Maximum graph nodes (default: 250000)
+  --max-edges=<N>          Maximum graph edges (default: 1000000)
   --no-color               Disable colored output (also respects NO_COLOR)
   -h, --help               Show help
 
@@ -340,10 +412,10 @@ Input:
 
 Exit Codes:
   0  Success
-  1  Runtime, parse, or analysis error
+  1  Runtime, parse, or analysis error (including unknown/ambiguous target)
   2  Invalid usage or flags
-  3  Policy failed (reserved)
-  4  Limit exceeded
+  3  Policy threshold failed (--fail-on-impact uses >= N)
+  4  Configured resource limit or timeout exceeded
 `)
 }
 

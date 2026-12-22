@@ -68,8 +68,8 @@ func TestRunSBOMInfoSanitizesOutputAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if stderr.Len() != 0 {
-		t.Errorf("expected empty stderr, got %q", stderr.String())
+	if !strings.Contains(stderr.String(), "no PURL") {
+		t.Errorf("expected no-PURL completeness warning on stderr, got %q", stderr.String())
 	}
 	out := stdout.String()
 	for _, forbidden := range []string{"\x1b", "\x07", "\r", "\u202e"} {
@@ -77,7 +77,7 @@ func TestRunSBOMInfoSanitizesOutputAndErrors(t *testing.T) {
 			t.Errorf("stdout contains unsanitized control sequence %q: %q", forbidden, out)
 		}
 	}
-	if !strings.Contains(out, "pkg-aforged → pkg-b") {
+	if !strings.Contains(out, "pkg-aforged (SPDXRef-a) → pkg-b (SPDXRef-b)") {
 		t.Errorf("expected sanitized edge in stdout, got %q", out)
 	}
 }
@@ -99,7 +99,7 @@ func TestRunBlastSanitizesTargetAndNodes(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	err := RunBlast(path, "core\x1b[32m\r\n", strings.NewReader(""), &stdout, &stderr, Options{NoColor: true})
+	err := RunBlast(path, "SPDXRef-a", strings.NewReader(""), &stdout, &stderr, Options{NoColor: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -109,8 +109,11 @@ func TestRunBlastSanitizesTargetAndNodes(t *testing.T) {
 			t.Errorf("stdout contains unsanitized sequence %q: %q", forbidden, out)
 		}
 	}
-	if !strings.Contains(out, "Target:  core") {
+	if !strings.Contains(out, "Target: core (SPDXRef-a)") {
 		t.Errorf("expected sanitized target in stdout, got %q", out)
+	}
+	if !strings.Contains(out, "Total Downstream Impact: 1") {
+		t.Errorf("expected downstream impact 1 in stdout, got %q", out)
 	}
 }
 

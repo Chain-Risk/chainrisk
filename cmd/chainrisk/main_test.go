@@ -66,8 +66,8 @@ func TestRunSBOMInfoAndInspectAlias(t *testing.T) {
 	if code := run([]string{"--no-color", "inspect", sampleSBOM}, strings.NewReader(""), &out2, &err2); code != ExitOK {
 		t.Fatalf("inspect exit = %d, stderr=%q", code, err2.String())
 	}
-	if err1.Len() != 0 || err2.Len() != 0 {
-		t.Errorf("expected empty stderr, got %q / %q", err1.String(), err2.String())
+	if err1.String() != err2.String() {
+		t.Errorf("inspect stderr differs from sbom-info:\n%s\nvs\n%s", err1.String(), err2.String())
 	}
 	if out1.String() != out2.String() {
 		t.Errorf("inspect output differs from sbom-info:\n%s\nvs\n%s", out1.String(), out2.String())
@@ -93,7 +93,8 @@ func TestRunBlastFlagForms(t *testing.T) {
 		{name: "--target= then file", args: []string{"blast", "--target=zlib", sampleSBOM}},
 		{name: "--target space then file", args: []string{"blast", "--target", "zlib", sampleSBOM}},
 		{name: "global and trailing --no-color", args: []string{"--no-color", "blast", "--target=zlib", sampleSBOM, "--no-color"}},
-		{name: "target value double dash", args: []string{"blast", "--target", "--", sampleSBOM, "--no-color"}},
+		{name: "scope runtime explicit", args: []string{"blast", "--scope=runtime", "--target=SPDXRef-zlib", sampleSBOM}},
+		{name: "fail-on-impact below threshold passes", args: []string{"blast", "--fail-on-impact=3", "--target=zlib", sampleSBOM}},
 	}
 
 	for _, tc := range cases {
@@ -102,9 +103,6 @@ func TestRunBlastFlagForms(t *testing.T) {
 			code := run(tc.args, strings.NewReader(""), &stdout, &stderr)
 			if code != ExitOK {
 				t.Fatalf("exit code = %d, want %d (stderr=%q)", code, ExitOK, stderr.String())
-			}
-			if stderr.Len() != 0 {
-				t.Errorf("expected empty stderr, got %q", stderr.String())
 			}
 			if !strings.Contains(stdout.String(), "BLAST RADIUS") {
 				t.Errorf("unexpected stdout: %q", stdout.String())
@@ -158,6 +156,7 @@ func TestRunErrorAndUsageExitCodes(t *testing.T) {
 		{name: "sbom-info missing file", args: []string{"sbom-info"}, wantCode: ExitUsage},
 		{name: "sbom-info extra arg", args: []string{"sbom-info", sampleSBOM, "extra.json"}, wantCode: ExitUsage},
 		{name: "sbom-info unknown flag", args: []string{"sbom-info", sampleSBOM, "--nope"}, wantCode: ExitUsage},
+		{name: "sbom-info invalid scope", args: []string{"sbom-info", "--scope=bogus", sampleSBOM}, wantCode: ExitUsage},
 		{name: "sbom-info flag-shaped file without --", args: []string{"sbom-info", "-weird.json"}, wantCode: ExitUsage},
 		{name: "sbom-info extra arg after --", args: []string{"sbom-info", "--", "-a.json", "b.json"}, wantCode: ExitUsage},
 		{name: "blast missing args", args: []string{"blast"}, wantCode: ExitUsage},
@@ -169,6 +168,9 @@ func TestRunErrorAndUsageExitCodes(t *testing.T) {
 		{name: "blast flag-shaped file without --", args: []string{"blast", "--target=zlib", "-weird.json"}, wantCode: ExitUsage},
 		{name: "blast positional --target after --", args: []string{"blast", "--", "-weird.json", "--target=zlib"}, wantCode: ExitUsage},
 		{name: "blast extra positional", args: []string{"blast", sampleSBOM, "extra.json", "--target=zlib"}, wantCode: ExitUsage},
+		{name: "blast unknown target exits 1", args: []string{"blast", sampleSBOM, "--target=nonexistent"}, wantCode: ExitError},
+		{name: "blast fail-on-impact met exits 3", args: []string{"blast", sampleSBOM, "--target=zlib", "--fail-on-impact=2"}, wantCode: ExitPolicyFailed},
+		{name: "sbom-info max-nodes exceeded exits 4", args: []string{"sbom-info", "--max-nodes=2", sampleSBOM}, wantCode: ExitLimitExceeded},
 		{name: "sbom-info missing file on disk", args: []string{"sbom-info", "does-not-exist.json"}, wantCode: ExitError},
 		{name: "blast missing file on disk", args: []string{"blast", "does-not-exist.json", "--target=zlib"}, wantCode: ExitError},
 		{name: "sbom-info negative max-file-size", args: []string{"sbom-info", "--max-file-size=-1", sampleSBOM}, wantCode: ExitUsage},
@@ -186,7 +188,7 @@ func TestRunErrorAndUsageExitCodes(t *testing.T) {
 			if code != tc.wantCode {
 				t.Errorf("exit code = %d, want %d (stdout=%q stderr=%q)", code, tc.wantCode, stdout.String(), stderr.String())
 			}
-			if stdout.Len() != 0 {
+			if tc.wantCode != ExitPolicyFailed && stdout.Len() != 0 {
 				t.Errorf("expected empty stdout on error, got %q", stdout.String())
 			}
 			if stderr.Len() == 0 {

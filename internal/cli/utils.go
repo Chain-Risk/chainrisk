@@ -10,20 +10,34 @@ http://www.apache.org/licenses/LICENSE-2.0
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"sort"
+	"time"
 
+	"github.com/Chain-Risk/chainrisk/internal/graph"
 	"github.com/Chain-Risk/chainrisk/internal/sanitize"
 	"github.com/Chain-Risk/chainrisk/internal/sbom"
 )
 
-// Options controls CLI input/output behavior.
+// ErrPolicyFailed is returned (wrapped) when a policy threshold fails (exit 3).
+var ErrPolicyFailed = errors.New("policy check failed")
+
+// Options controls CLI input, graph, policy, and output behavior.
 type Options struct {
-	NoColor      bool
-	RootDir      string
-	NoFollow     bool
-	MaxFileBytes int64
+	NoColor         bool
+	RootDir         string
+	NoFollow        bool
+	MaxFileBytes    int64
+	Scope           string
+	MaxNodes        int
+	MaxEdges        int
+	MaxDepth        int
+	Timeout         time.Duration
+	FailOnImpact    int
+	HasFailOnImpact bool
 }
 
 func (o Options) parseOptions() sbom.ParseOptions {
@@ -34,6 +48,22 @@ func (o Options) parseOptions() sbom.ParseOptions {
 		po.MaxFileBytes = o.MaxFileBytes
 	}
 	return po
+}
+
+func (o Options) buildOptions() (graph.BuildOptions, error) {
+	scope, err := graph.ParseScope(o.Scope)
+	if err != nil {
+		return graph.BuildOptions{}, err
+	}
+	bo := graph.DefaultBuildOptions()
+	bo.Scope = scope
+	if o.MaxNodes > 0 {
+		bo.MaxNodes = o.MaxNodes
+	}
+	if o.MaxEdges > 0 {
+		bo.MaxEdges = o.MaxEdges
+	}
+	return bo, nil
 }
 
 func loadSBOM(file string, stdin io.Reader, opts Options) (*sbom.SBOM, error) {
@@ -59,6 +89,31 @@ func wrapParseErr(file string, err error) error {
 	}
 }
 
+func wrapSanitizedErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return sanitizedError{
+		msg:   sanitize.Terminal(err.Error()),
+		cause: err,
+	}
+}
+
+func writeWarnings(stderr io.Writer, warnings []string) {
+	for _, w := range warnings {
+		_, _ = fmt.Fprintf(stderr, "Warning: %s\n", sanitize.Terminal(w))
+	}
+}
+
+func sortedMapKeys(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 // IsColorDisabled reports whether color output must be disabled based on the
 // --no-color flag or a non-empty NO_COLOR environment variable (no-color.org).
 func IsColorDisabled(flagNoColor bool) bool {
@@ -79,7 +134,7 @@ func IsColorDisabledWithEnv(flagNoColor bool, lookupEnv func(string) (string, bo
 
 // WriteHeader writes a sanitized section header to w.
 func WriteHeader(w io.Writer, title string, emoji string, opts Options) {
-	_ = opts // Color styling is currently unused; reserved for future styled output.
+	_ = opts
 	safeTitle := sanitize.Terminal(title)
 	safeEmoji := sanitize.Terminal(emoji)
 	if safeEmoji != "" {
@@ -91,7 +146,7 @@ func WriteHeader(w io.Writer, title string, emoji string, opts Options) {
 
 // WriteSection writes a sanitized subsection heading to w.
 func WriteSection(w io.Writer, title string, emoji string, opts Options) {
-	_ = opts // Color styling is currently unused; reserved for future styled output.
+	_ = opts
 	safeTitle := sanitize.Terminal(title)
 	safeEmoji := sanitize.Terminal(emoji)
 	_, _ = fmt.Fprintln(w, "-----------------------------")
