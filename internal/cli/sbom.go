@@ -10,23 +10,35 @@ http://www.apache.org/licenses/LICENSE-2.0
 package cli
 
 import (
+	"errors"
 	"fmt"
-	"github.com/Chain-Risk/chainrisk/internal/graph"
-	"github.com/Chain-Risk/chainrisk/internal/sbom"
+	"io"
 	"sort"
+
+	"github.com/Chain-Risk/chainrisk/internal/graph"
+	"github.com/Chain-Risk/chainrisk/internal/sanitize"
+	"github.com/Chain-Risk/chainrisk/internal/sbom"
 )
 
 /*TO DO SPDX incorporation along with jsongold*/
-func RunSBOMInfo(file string) {
-	result, err := sbom.ParseSBOM(file)
-	if err != nil {
-		fmt.Println("Error:", err)
-		return
+
+// RunSBOMInfo parses an SBOM file and prints package count and dependency edges
+// to stdout. Stdin ("-") is reserved for Phase 2.
+func RunSBOMInfo(file string, stdin io.Reader, stdout, stderr io.Writer, opts Options) error {
+	_ = stdin
+	_ = stderr
+	if file == "-" {
+		return errors.New("reading SBOM from stdin ('-') is not supported yet")
 	}
 
-	PrintHeader("SBOM INFO", "📊")
+	result, err := sbom.ParseSBOM(file)
+	if err != nil {
+		return fmt.Errorf("failed to parse SBOM %s: %s", sanitize.Terminal(file), sanitize.Terminal(err.Error()))
+	}
 
-	fmt.Println("📦 Total Packages:", len(result.Packages))
+	WriteHeader(stdout, "SBOM INFO", "📊", opts)
+
+	_, _ = fmt.Fprintln(stdout, "📦 Total Packages:", len(result.Packages))
 
 	g := graph.BuildGraph(result)
 
@@ -37,11 +49,14 @@ func RunSBOMInfo(file string) {
 	}
 	sort.Strings(nodes)
 
-	fmt.Println("\n🔗 Dependency Graph:")
+	_, _ = fmt.Fprintln(stdout, "\n🔗 Dependency Graph:")
 
 	for _, node := range nodes {
+		safeNode := sanitize.Terminal(node)
 		for _, n := range g.Adjacency[node] {
-			fmt.Println("  •", node, "→", n)
+			_, _ = fmt.Fprintln(stdout, "  •", safeNode, "→", sanitize.Terminal(n))
 		}
 	}
+
+	return nil
 }
