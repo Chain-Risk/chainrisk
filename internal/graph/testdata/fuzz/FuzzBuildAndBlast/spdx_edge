@@ -1,0 +1,3 @@
+go test fuzz v1
+[]byte("{\"packages\":[{\"SPDXID\":\"a\",\"name\":\"a\"},{\"SPDXID\":\"b\",\"name\":\"b\"}],\"relationships\":[{\"spdxElementId\":\"b\",\"relatedSpdxElement\":\"a\",\"relationshipType\":\"DEPENDS_ON\"}]}")
+string("a")

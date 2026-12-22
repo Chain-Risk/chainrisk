@@ -138,4 +138,19 @@ func TestMermaidEscapingAndTruncation(t *testing.T) {
 	if bm := BlastMermaid(g, res, 2); !strings.Contains(bm, "Truncated: showing 2 of 3 nodes") {
 		t.Errorf("expected blast mermaid truncation:\n%s", bm)
 	}
+	cps, _ := g.Chokepoints(context.Background(), 0, graph.BlastOptions{})
+	if cm := ChokepointsMermaid(g, cps, 2); !strings.Contains(cm, "Truncated: showing 2 of 3 nodes") {
+		t.Errorf("expected chokepoints mermaid truncation:\n%s", cm)
+	}
+	diff := &graph.DiffResult{
+		Added:   []graph.DiffEntry{{Change: "added", Key: "a", OldImpact: 0, NewImpact: 1}},
+		Changed: []graph.DiffEntry{{Change: "changed", Key: "b", OldImpact: 1, NewImpact: 2}},
+		Removed: []graph.DiffEntry{{Change: "removed", Key: "c", OldImpact: 1, NewImpact: 0}},
+	}
+	if dm := DiffMermaid(diff, 2); !strings.Contains(dm, "Truncated: showing 2 of 3 nodes") {
+		t.Errorf("expected diff mermaid truncation:\n%s", dm)
+	}
+	if GraphMermaid(nil, 0) == "" || BlastMermaid(nil, nil, 0) == "" || DiffMermaid(nil, 0) == "" {
+		t.Error("expected valid header for nil mermaid inputs")
+	}
 }
