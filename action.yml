@@ -1,0 +1,149 @@
+name: "ChainRisk SBOM Blast-Radius Analysis"
+description: "Offline SPDX 2.3 and CycloneDX 1.5-1.7 JSON blast-radius, chokepoint, and diff analyzer."
+author: "Chain-Risk"
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  version:
+    description: "Pinned chainrisk release tag (e.g. v0.2.0)"
+    required: true
+  command:
+    description: "Subcommand to run: inspect, blast, chokepoints, or diff"
+    required: true
+    default: "blast"
+  file:
+    description: "Primary SBOM file path (or base file for diff)"
+    required: true
+  head-file:
+    description: "Head SBOM file path (required when command is diff)"
+    required: false
+    default: ""
+  target:
+    description: "Target dependency for blast command"
+    required: false
+    default: ""
+  scope:
+    description: "Dependency scope: runtime, dev, build, all"
+    required: false
+    default: "runtime"
+  format:
+    description: "Output format: text, json, sarif, mermaid"
+    required: false
+    default: "sarif"
+  sarif-output:
+    description: "Path to write SARIF output file (empty skips file write)"
+    required: false
+    default: "chainrisk.sarif"
+  fail-on-impact:
+    description: "Exit 3 when blast downstream impact >= N (optional)"
+    required: false
+    default: ""
+  fail-on-new-high-impact:
+    description: "Exit 3 when diff new/increased high-impact >= N (optional)"
+    required: false
+    default: ""
+  verify-cosign:
+    description: "Verify checksums.txt keyless Cosign signature ('true' or 'false')"
+    required: false
+    default: "false"
+  repo:
+    description: "GitHub owner/repo hosting releases"
+    required: false
+    default: "Chain-Risk/chainrisk"
+
+outputs:
+  exit-code:
+    description: "Process exit code returned by chainrisk (0-4)"
+    value: ${{ steps.run.outputs.exit-code }}
+  sarif-path:
+    description: "Path to generated SARIF report if written"
+    value: ${{ steps.run.outputs.sarif-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Download and verify chainrisk
+      shell: bash
+      env:
+        CR_VERSION: ${{ inputs.version }}
+        CR_REPO: ${{ inputs.repo }}
+        CR_VERIFY_COSIGN: ${{ inputs.verify-cosign }}
+      run: |
+        set -euo pipefail
+        ver="${CR_VERSION#v}"
+        arch="$(uname -m)"
+        case "$arch" in
+          x86_64) arch="amd64" ;;
+          aarch64|arm64) arch="arm64" ;;
+          *) echo "Unsupported arch: $arch" >&2; exit 1 ;;
+        esac
+        os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+        archive="chainrisk_${ver}_${os}_${arch}.tar.gz"
+        base_url="https://github.com/${CR_REPO}/releases/download/${CR_VERSION}"
+        tmpdir="$(mktemp -d)"
+        curl -fsSL -o "${tmpdir}/${archive}" "${base_url}/${archive}"
+        curl -fsSL -o "${tmpdir}/checksums.txt" "${base_url}/checksums.txt"
+
+        if [ "$CR_VERIFY_COSIGN" = "true" ]; then
+          curl -fsSL -o "${tmpdir}/checksums.txt.sig" "${base_url}/checksums.txt.sig"
+          curl -fsSL -o "${tmpdir}/checksums.txt.pem" "${base_url}/checksums.txt.pem"
+          cosign verify-blob \
+            --certificate "${tmpdir}/checksums.txt.pem" \
+            --signature "${tmpdir}/checksums.txt.sig" \
+            --certificate-identity-regexp "https://github.com/${CR_REPO}/.github/workflows/release.yml@refs/tags/${CR_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${tmpdir}/checksums.txt"
+        fi
+
+        (cd "$tmpdir" && grep " ${archive}$" checksums.txt | sha256sum -c -)
+        tar -xzf "${tmpdir}/${archive}" -C "$tmpdir" chainrisk
+        chmod +x "${tmpdir}/chainrisk"
+        echo "CHAINRISK_BIN=${tmpdir}/chainrisk" >> "$GITHUB_ENV"
+
+    - name: Run chainrisk
+      id: run
+      shell: bash
+      env:
+        CR_CMD: ${{ inputs.command }}
+        CR_FILE: ${{ inputs.file }}
+        CR_HEAD_FILE: ${{ inputs.head-file }}
+        CR_TARGET: ${{ inputs.target }}
+        CR_SCOPE: ${{ inputs.scope }}
+        CR_FORMAT: ${{ inputs.format }}
+        CR_SARIF_OUTPUT: ${{ inputs.sarif-output }}
+        CR_FAIL_ON_IMPACT: ${{ inputs.fail-on-impact }}
+        CR_FAIL_ON_NEW_HIGH: ${{ inputs.fail-on-new-high-impact }}
+      run: |
+        set +e
+        args=("$CR_CMD" "--scope=${CR_SCOPE}" "--format=${CR_FORMAT}")
+        if [ -n "$CR_SARIF_OUTPUT" ] && [ "$CR_FORMAT" = "sarif" ]; then
+          args+=("--output=${CR_SARIF_OUTPUT}")
+        fi
+        case "$CR_CMD" in
+          blast)
+            args+=("--target=${CR_TARGET}")
+            [ -n "$CR_FAIL_ON_IMPACT" ] && args+=("--fail-on-impact=${CR_FAIL_ON_IMPACT}")
+            args+=("--" "$CR_FILE")
+            ;;
+          diff)
+            [ -n "$CR_FAIL_ON_NEW_HIGH" ] && args+=("--fail-on-new-high-impact=${CR_FAIL_ON_NEW_HIGH}")
+            args+=("--" "$CR_FILE" "$CR_HEAD_FILE")
+            ;;
+          inspect|chokepoints)
+            args+=("--" "$CR_FILE")
+            ;;
+          *)
+            echo "Unsupported command: $CR_CMD" >&2
+            exit 2
+            ;;
+        esac
+        "$CHAINRISK_BIN" "${args[@]}"
+        code=$?
+        echo "exit-code=${code}" >> "$GITHUB_OUTPUT"
+        if [ -n "$CR_SARIF_OUTPUT" ] && [ -f "$CR_SARIF_OUTPUT" ]; then
+          echo "sarif-path=${CR_SARIF_OUTPUT}" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$code"
