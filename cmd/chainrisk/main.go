@@ -11,57 +11,308 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 
 	"github.com/Chain-Risk/chainrisk/internal/cli"
+	"github.com/Chain-Risk/chainrisk/internal/sanitize"
 )
 
-var version = "0.1.0"
+// Build metadata injected via -ldflags at release time.
+var (
+	Version = "dev"
+	Commit  = "none"
+	Date    = "unknown"
+)
+
+// Process exit codes.
+const (
+	ExitOK            = 0 // Success
+	ExitError         = 1 // Runtime, parse, or analysis error
+	ExitUsage         = 2 // Invalid CLI usage or flags
+	ExitPolicyFailed  = 3 // Reserved: policy check failed
+	ExitLimitExceeded = 4 // Reserved: configured resource limit exceeded
+)
+
+// uniqueStringFlag enforces that a string flag is specified at most once.
+type uniqueStringFlag struct {
+	set   bool
+	value string
+}
+
+func (f *uniqueStringFlag) String() string {
+	return f.value
+}
+
+func (f *uniqueStringFlag) Set(val string) error {
+	if f.set {
+		return errors.New("flag --target specified more than once")
+	}
+	f.set = true
+	f.value = val
+	return nil
+}
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Println("Usage: chainrisk <command>")
-		return
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	root := flag.NewFlagSet("chainrisk", flag.ContinueOnError)
+	root.SetOutput(io.Discard)
+
+	var noColor bool
+	root.BoolVar(&noColor, "no-color", false, "disable colored output (also respected via NO_COLOR)")
+
+	if err := root.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeRootHelp(stderr)
+			return ExitOK
+		}
+		writeError(stderr, err.Error())
+		writeRootHelp(stderr)
+		return ExitUsage
 	}
 
-	command := os.Args[1]
+	rest := root.Args()
+	if len(rest) == 0 {
+		writeError(stderr, "missing command")
+		writeRootHelp(stderr)
+		return ExitUsage
+	}
+
+	command := rest[0]
+	cmdArgs := rest[1:]
 
 	switch command {
 	case "version":
-		fmt.Println("chainrisk version", version)
-
-	case "sbom-info":
-		if len(os.Args) < 3 {
-			fmt.Println("Usage: chainrisk sbom-info <file>")
-			return
+		fs := newFlagSet("chainrisk version")
+		fs.BoolVar(&noColor, "no-color", noColor, "disable colored output")
+		if err := fs.Parse(cmdArgs); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				writeVersionHelp(stderr)
+				return ExitOK
+			}
+			writeError(stderr, err.Error())
+			writeVersionHelp(stderr)
+			return ExitUsage
 		}
-		file := os.Args[2]
-		cli.RunSBOMInfo(file)
+		if len(fs.Args()) > 0 {
+			writeError(stderr, fmt.Sprintf("unexpected argument: %s", fs.Args()[0]))
+			writeVersionHelp(stderr)
+			return ExitUsage
+		}
+		_, _ = fmt.Fprintf(stdout, "chainrisk %s (commit: %s, date: %s)\n",
+			sanitize.Terminal(Version),
+			sanitize.Terminal(Commit),
+			sanitize.Terminal(Date),
+		)
+		return ExitOK
+
+	case "sbom-info", "inspect":
+		fs := newFlagSet("chainrisk " + command)
+		fs.BoolVar(&noColor, "no-color", noColor, "disable colored output")
+
+		file, err := parseSingleFileAndFlags(fs, cmdArgs, nil)
+		if err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				writeSBOMInfoHelp(stderr)
+				return ExitOK
+			}
+			writeError(stderr, err.Error())
+			writeSBOMInfoHelp(stderr)
+			return ExitUsage
+		}
+
+		opts := cli.Options{NoColor: cli.IsColorDisabled(noColor)}
+		if err := cli.RunSBOMInfo(file, stdin, stdout, stderr, opts); err != nil {
+			writeError(stderr, err.Error())
+			return ExitError
+		}
+		return ExitOK
 
 	case "blast":
-		if len(os.Args) < 4 {
-			fmt.Println("Usage: chainrisk blast <file> --target=<dependency>")
-			return
-		}
+		fs := newFlagSet("chainrisk blast")
+		fs.BoolVar(&noColor, "no-color", noColor, "disable colored output")
+		var target uniqueStringFlag
+		fs.Var(&target, "target", "target dependency name")
 
-		file := os.Args[2]
-
-		var target string
-		for _, arg := range os.Args[3:] {
-			if len(arg) > 9 && arg[:9] == "--target=" {
-				target = arg[9:]
+		file, err := parseSingleFileAndFlags(fs, cmdArgs, map[string]bool{"-target": true, "--target": true})
+		if err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				writeBlastHelp(stderr)
+				return ExitOK
 			}
+			writeError(stderr, err.Error())
+			writeBlastHelp(stderr)
+			return ExitUsage
 		}
 
-		if target == "" {
-			fmt.Println("Error: --target is required")
-			return
+		if !target.set || target.value == "" {
+			writeError(stderr, "--target is required")
+			writeBlastHelp(stderr)
+			return ExitUsage
 		}
 
-		cli.RunBlast(file, target)
+		opts := cli.Options{NoColor: cli.IsColorDisabled(noColor)}
+		if err := cli.RunBlast(file, target.value, stdin, stdout, stderr, opts); err != nil {
+			writeError(stderr, err.Error())
+			return ExitError
+		}
+		return ExitOK
 
 	default:
-		fmt.Println("Unknown command:", command)
+		writeError(stderr, fmt.Sprintf("unknown command: %s", command))
+		writeRootHelp(stderr)
+		return ExitUsage
 	}
+}
+
+func newFlagSet(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	return fs
+}
+
+// parseSingleFileAndFlags parses a single required <file> argument (allowing
+// single "-" for stdin and flag-shaped filenames after "--") while permitting
+// known flags either before or after <file>.
+func parseSingleFileAndFlags(fs *flag.FlagSet, args []string, valueFlags map[string]bool) (string, error) {
+	if err := fs.Parse(args); err != nil {
+		return "", err
+	}
+
+	rest := fs.Args()
+	if len(rest) == 0 {
+		return "", errors.New("missing <file> argument")
+	}
+
+	consumed := len(args) - len(rest)
+	afterDoubleDash := stoppedAtTerminator(args, consumed, valueFlags)
+
+	file := rest[0]
+	if !afterDoubleDash && file != "-" && strings.HasPrefix(file, "-") {
+		return "", fmt.Errorf("invalid file argument %s (use -- before flag-shaped filenames)", file)
+	}
+
+	trailing := rest[1:]
+	if len(trailing) == 0 {
+		return file, nil
+	}
+
+	if afterDoubleDash {
+		return "", fmt.Errorf("unexpected argument: %s", trailing[0])
+	}
+
+	if err := fs.Parse(trailing); err != nil {
+		return "", err
+	}
+	if extra := fs.Args(); len(extra) > 0 {
+		return "", fmt.Errorf("unexpected argument: %s", extra[0])
+	}
+	return file, nil
+}
+
+func stoppedAtTerminator(args []string, consumed int, valueFlags map[string]bool) bool {
+	if consumed == 0 || args[consumed-1] != "--" {
+		return false
+	}
+	if consumed >= 2 && valueFlags[args[consumed-2]] {
+		return false
+	}
+	return true
+}
+
+func writeError(w io.Writer, msg string) {
+	_, _ = fmt.Fprintf(w, "Error: %s\n", sanitize.Terminal(msg))
+}
+
+func writeRootHelp(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  chainrisk [global flags] <command> [options]
+
+Commands:
+  sbom-info <file>              Inspect SBOM packages and dependency graph
+  inspect <file>                Alias for sbom-info
+  blast <file> --target=<dep>   Analyze blast radius for a dependency
+  version                       Print version, commit, and build date
+
+Global Flags:
+  --no-color                    Disable colored output (also respects NO_COLOR)
+  -h, --help                    Show help
+
+Input:
+  Use '-' as <file> to read from stdin (reserved; not yet implemented).
+  Use '--' before filenames that begin with '-'.
+
+Exit Codes:
+  0  Success
+  1  Runtime, parse, or analysis error
+  2  Invalid usage or flags
+  3  Policy failed (reserved)
+  4  Limit exceeded (reserved)
+`)
+}
+
+func writeSBOMInfoHelp(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  chainrisk sbom-info [options] <file>
+  chainrisk inspect [options] <file>
+
+Options:
+  --no-color    Disable colored output (also respects NO_COLOR)
+  -h, --help    Show help
+
+Input:
+  <file>        Path to SBOM JSON file, or '-' for stdin (reserved; not yet implemented).
+                Use '--' before filenames that begin with '-'.
+
+Exit Codes:
+  0  Success
+  1  Runtime, parse, or analysis error
+  2  Invalid usage or flags
+  3  Policy failed (reserved)
+  4  Limit exceeded (reserved)
+`)
+}
+
+func writeBlastHelp(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  chainrisk blast [options] <file> --target=<dependency>
+  chainrisk blast [options] --target <dependency> <file>
+
+Options:
+  --target=<dep>   Target dependency name (required; may only be specified once)
+  --no-color       Disable colored output (also respects NO_COLOR)
+  -h, --help       Show help
+
+Input:
+  <file>           Path to SBOM JSON file, or '-' for stdin (reserved; not yet implemented).
+                   Use '--' before filenames that begin with '-'.
+
+Exit Codes:
+  0  Success
+  1  Runtime, parse, or analysis error
+  2  Invalid usage or flags
+  3  Policy failed (reserved)
+  4  Limit exceeded (reserved)
+`)
+}
+
+func writeVersionHelp(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  chainrisk version [options]
+
+Options:
+  --no-color    Disable colored output (also respects NO_COLOR)
+  -h, --help    Show help
+
+Exit Codes:
+  0  Success
+  2  Invalid usage or flags
+`)
 }
