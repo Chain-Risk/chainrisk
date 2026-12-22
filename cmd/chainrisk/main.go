@@ -20,6 +20,7 @@ import (
 
 	"github.com/Chain-Risk/chainrisk/internal/cli"
 	"github.com/Chain-Risk/chainrisk/internal/sanitize"
+	"github.com/Chain-Risk/chainrisk/internal/sbom"
 )
 
 // Build metadata injected via -ldflags at release time.
@@ -35,7 +36,7 @@ const (
 	ExitError         = 1 // Runtime, parse, or analysis error
 	ExitUsage         = 2 // Invalid CLI usage or flags
 	ExitPolicyFailed  = 3 // Reserved: policy check failed
-	ExitLimitExceeded = 4 // Reserved: configured resource limit exceeded
+	ExitLimitExceeded = 4 // Configured resource limit exceeded
 )
 
 // uniqueStringFlag enforces that a string flag is specified at most once.
@@ -115,9 +116,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	case "sbom-info", "inspect":
 		fs := newFlagSet("chainrisk " + command)
-		fs.BoolVar(&noColor, "no-color", noColor, "disable colored output")
+		var opts cli.Options
+		registerInputFlags(fs, &opts, noColor)
 
-		file, err := parseSingleFileAndFlags(fs, cmdArgs, nil)
+		file, err := parseSingleFileAndFlags(fs, cmdArgs, inputValueFlags())
 		if err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				writeSBOMInfoHelp(stderr)
@@ -127,21 +129,30 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeSBOMInfoHelp(stderr)
 			return ExitUsage
 		}
-
-		opts := cli.Options{NoColor: cli.IsColorDisabled(noColor)}
+		if opts.MaxFileBytes < 0 {
+			writeError(stderr, "--max-file-size must be >= 0")
+			writeSBOMInfoHelp(stderr)
+			return ExitUsage
+		}
+		opts.NoColor = cli.IsColorDisabled(opts.NoColor)
 		if err := cli.RunSBOMInfo(file, stdin, stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
-			return ExitError
+			return exitCodeForError(err)
 		}
 		return ExitOK
 
 	case "blast":
 		fs := newFlagSet("chainrisk blast")
-		fs.BoolVar(&noColor, "no-color", noColor, "disable colored output")
+		var opts cli.Options
+		registerInputFlags(fs, &opts, noColor)
 		var target uniqueStringFlag
 		fs.Var(&target, "target", "target dependency name")
 
-		file, err := parseSingleFileAndFlags(fs, cmdArgs, map[string]bool{"-target": true, "--target": true})
+		vf := inputValueFlags()
+		vf["-target"] = true
+		vf["--target"] = true
+
+		file, err := parseSingleFileAndFlags(fs, cmdArgs, vf)
 		if err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				writeBlastHelp(stderr)
@@ -151,17 +162,21 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeBlastHelp(stderr)
 			return ExitUsage
 		}
-
+		if opts.MaxFileBytes < 0 {
+			writeError(stderr, "--max-file-size must be >= 0")
+			writeBlastHelp(stderr)
+			return ExitUsage
+		}
 		if !target.set || target.value == "" {
 			writeError(stderr, "--target is required")
 			writeBlastHelp(stderr)
 			return ExitUsage
 		}
 
-		opts := cli.Options{NoColor: cli.IsColorDisabled(noColor)}
+		opts.NoColor = cli.IsColorDisabled(opts.NoColor)
 		if err := cli.RunBlast(file, target.value, stdin, stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
-			return ExitError
+			return exitCodeForError(err)
 		}
 		return ExitOK
 
@@ -170,6 +185,29 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		writeRootHelp(stderr)
 		return ExitUsage
 	}
+}
+
+func registerInputFlags(fs *flag.FlagSet, opts *cli.Options, defaultNoColor bool) {
+	fs.BoolVar(&opts.NoColor, "no-color", defaultNoColor, "disable colored output")
+	fs.StringVar(&opts.RootDir, "root-dir", "", "confine file reads to directory (os.Root)")
+	fs.BoolVar(&opts.NoFollow, "no-follow", false, "refuse to follow symlinks on input files")
+	fs.Int64Var(&opts.MaxFileBytes, "max-file-size", 0, "max SBOM input size in bytes (0 uses 64 MiB default)")
+}
+
+func inputValueFlags() map[string]bool {
+	return map[string]bool{
+		"-root-dir":       true,
+		"--root-dir":      true,
+		"-max-file-size":  true,
+		"--max-file-size": true,
+	}
+}
+
+func exitCodeForError(err error) int {
+	if errors.Is(err, sbom.ErrLimitExceeded) {
+		return ExitLimitExceeded
+	}
+	return ExitError
 }
 
 func newFlagSet(name string) *flag.FlagSet {
@@ -246,7 +284,7 @@ Global Flags:
   -h, --help                    Show help
 
 Input:
-  Use '-' as <file> to read from stdin (reserved; not yet implemented).
+  Use '-' as <file> to read from stdin.
   Use '--' before filenames that begin with '-'.
 
 Exit Codes:
@@ -254,7 +292,7 @@ Exit Codes:
   1  Runtime, parse, or analysis error
   2  Invalid usage or flags
   3  Policy failed (reserved)
-  4  Limit exceeded (reserved)
+  4  Limit exceeded
 `)
 }
 
@@ -264,11 +302,14 @@ func writeSBOMInfoHelp(w io.Writer) {
   chainrisk inspect [options] <file>
 
 Options:
-  --no-color    Disable colored output (also respects NO_COLOR)
-  -h, --help    Show help
+  --root-dir=<dir>         Confine input file reads to <dir> (relative path required)
+  --no-follow              Refuse to follow symlinks on input files
+  --max-file-size=<bytes>  Maximum input size in bytes (default: 67108864 / 64 MiB)
+  --no-color               Disable colored output (also respects NO_COLOR)
+  -h, --help               Show help
 
 Input:
-  <file>        Path to SBOM JSON file, or '-' for stdin (reserved; not yet implemented).
+  <file>        Path to SPDX JSON file, or '-' to read from stdin.
                 Use '--' before filenames that begin with '-'.
 
 Exit Codes:
@@ -276,7 +317,7 @@ Exit Codes:
   1  Runtime, parse, or analysis error
   2  Invalid usage or flags
   3  Policy failed (reserved)
-  4  Limit exceeded (reserved)
+  4  Limit exceeded
 `)
 }
 
@@ -286,12 +327,15 @@ func writeBlastHelp(w io.Writer) {
   chainrisk blast [options] --target <dependency> <file>
 
 Options:
-  --target=<dep>   Target dependency name (required; may only be specified once)
-  --no-color       Disable colored output (also respects NO_COLOR)
-  -h, --help       Show help
+  --target=<dep>           Target dependency name (required; may only be specified once)
+  --root-dir=<dir>         Confine input file reads to <dir> (relative path required)
+  --no-follow              Refuse to follow symlinks on input files
+  --max-file-size=<bytes>  Maximum input size in bytes (default: 67108864 / 64 MiB)
+  --no-color               Disable colored output (also respects NO_COLOR)
+  -h, --help               Show help
 
 Input:
-  <file>           Path to SBOM JSON file, or '-' for stdin (reserved; not yet implemented).
+  <file>           Path to SPDX JSON file, or '-' to read from stdin.
                    Use '--' before filenames that begin with '-'.
 
 Exit Codes:
@@ -299,7 +343,7 @@ Exit Codes:
   1  Runtime, parse, or analysis error
   2  Invalid usage or flags
   3  Policy failed (reserved)
-  4  Limit exceeded (reserved)
+  4  Limit exceeded
 `)
 }
 

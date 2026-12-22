@@ -114,13 +114,20 @@ func TestRunBlastSanitizesTargetAndNodes(t *testing.T) {
 	}
 }
 
-func TestRunStdinReservedAndSanitizedFileError(t *testing.T) {
+func TestRunStdinAndSanitizedFileError(t *testing.T) {
+	valid := `{"packages":[{"SPDXID":"SPDXRef-a","name":"a"},{"SPDXID":"SPDXRef-b","name":"b"}],"relationships":[{"spdxElementId":"SPDXRef-b","relatedSpdxElement":"SPDXRef-a","relationshipType":"DEPENDS_ON"}]}`
 	var stdout, stderr bytes.Buffer
-	if err := RunSBOMInfo("-", strings.NewReader("{}"), &stdout, &stderr, Options{}); err == nil {
-		t.Error("expected error for stdin '-' in Phase 1")
+	if err := RunSBOMInfo("-", strings.NewReader(valid), &stdout, &stderr, Options{}); err != nil {
+		t.Fatalf("expected stdin '-' to parse cleanly, got %v", err)
 	}
-	if err := RunBlast("-", "zlib", strings.NewReader("{}"), &stdout, &stderr, Options{}); err == nil {
-		t.Error("expected error for stdin '-' in Phase 1")
+	stdout.Reset()
+	if err := RunBlast("-", "a", strings.NewReader(valid), &stdout, &stderr, Options{}); err != nil {
+		t.Fatalf("expected blast stdin '-' to parse cleanly, got %v", err)
+	}
+
+	// Oversized stdin returns wrapped ErrLimitExceeded.
+	if err := RunSBOMInfo("-", strings.NewReader(valid), &stdout, &stderr, Options{MaxFileBytes: 10}); err == nil || !strings.Contains(err.Error(), "limit exceeded") {
+		t.Fatalf("expected limit exceeded error for oversized stdin, got %v", err)
 	}
 
 	badPath := "missing\x1b[31m\r\nfile.json"
