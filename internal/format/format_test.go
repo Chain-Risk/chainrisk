@@ -45,7 +45,7 @@ func TestParseFormatAndHostileJSONRoundTrip(t *testing.T) {
 }
 
 func TestSARIFRequiredFieldsAndSanitization(t *testing.T) {
-	doc := &sbom.SBOM{
+	doc := &sbom.Document{
 		Packages: []sbom.Package{
 			{SPDXID: "a", Name: "evil\x1b[31m\r\n"},
 			{SPDXID: "b", Name: "app"},
@@ -111,7 +111,7 @@ func TestMermaidEscapingAndTruncation(t *testing.T) {
 		t.Errorf("EscapeMermaid did not escape ; and %%%%: %q", esc)
 	}
 
-	doc := &sbom.SBOM{
+	doc := &sbom.Document{
 		Packages: []sbom.Package{
 			{SPDXID: "n1", Name: evil},
 			{SPDXID: "n2", Name: "b"},

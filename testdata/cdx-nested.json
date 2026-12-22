@@ -1,0 +1,32 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "root",
+      "name": "root-app",
+      "version": "1.0.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "parent",
+      "name": "parent-lib",
+      "version": "1.0.0",
+      "components": [
+        {
+          "type": "library",
+          "name": "missing-ref-child",
+          "version": "0.1.0",
+          "purl": "pkg:generic/missing-ref-child@0.1.0"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    { "ref": "root", "dependsOn": ["parent"] },
+    { "ref": "parent", "dependsOn": ["cdx-gen-000001"] }
+  ]
+}

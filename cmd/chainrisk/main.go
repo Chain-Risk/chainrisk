@@ -324,6 +324,7 @@ func registerCommonFlags(fs *flag.FlagSet, opts *cli.Options, defaultNoColor boo
 	fs.BoolVar(&opts.Quiet, "quiet", false, "suppress non-fatal diagnostic warnings on stderr")
 	fs.StringVar(&opts.Output, "output", "", "write output to path (atomic, symlink-safe) or '-' for stdout")
 	fs.IntVar(&opts.MaxDiagramNodes, "max-diagram-nodes", format.DefaultMaxDiagramNodes, "max nodes in Mermaid diagrams")
+	fs.StringVar(&opts.InputFormat, "input-format", string(sbom.InputFormatAuto), "input SBOM format: auto, spdx, cyclonedx")
 }
 
 func validateCommonOptions(opts *cli.Options) error {
@@ -341,6 +342,9 @@ func validateCommonOptions(opts *cli.Options) error {
 		return err
 	}
 	if _, err := format.ParseFormat(opts.Format); err != nil {
+		return err
+	}
+	if _, err := sbom.ParseInputFormat(opts.InputFormat); err != nil {
 		return err
 	}
 	return nil
@@ -364,6 +368,8 @@ func commonValueFlags() map[string]bool {
 		"--output":            true,
 		"-max-diagram-nodes":  true,
 		"--max-diagram-nodes": true,
+		"-input-format":       true,
+		"--input-format":      true,
 	}
 }
 

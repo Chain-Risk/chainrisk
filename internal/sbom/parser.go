@@ -42,6 +42,7 @@ type ParseOptions struct {
 	MaxMetadataStringLen int
 	RootDir              string
 	NoFollow             bool
+	InputFormat          InputFormat
 }
 
 // DefaultParseOptions returns the default conservative parsing limits.
@@ -53,6 +54,7 @@ func DefaultParseOptions() ParseOptions {
 		MaxRelationships:     DefaultMaxRelationships,
 		MaxIdentityStringLen: DefaultMaxIdentityStringLen,
 		MaxMetadataStringLen: DefaultMaxMetadataStringLen,
+		InputFormat:          InputFormatAuto,
 	}
 }
 
@@ -75,6 +77,9 @@ func (o ParseOptions) withDefaults() ParseOptions {
 	if o.MaxMetadataStringLen <= 0 {
 		o.MaxMetadataStringLen = DefaultMaxMetadataStringLen
 	}
+	if o.InputFormat == "" {
+		o.InputFormat = InputFormatAuto
+	}
 	return o
 }
 
@@ -87,9 +92,147 @@ func ParseSBOM(file string) (*SBOM, error) {
 	return ParseSBOMFile(file, DefaultParseOptions())
 }
 
+// ParseDocumentFile reads file safely and parses it into the unified Document IR.
+func ParseDocumentFile(file string, opts ParseOptions) (*Document, error) {
+	opts = opts.withDefaults()
+
+	var root *os.Root
+	if opts.RootDir != "" {
+		r, err := os.OpenRoot(opts.RootDir)
+		if err != nil {
+			return nil, fmt.Errorf("open root dir: %w", err)
+		}
+		defer func() { _ = r.Close() }()
+		root = r
+	}
+
+	f, err := openFileRead(file, opts.NoFollow, root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("input %q is not a regular file", file)
+	}
+	if info.Size() > opts.MaxFileBytes {
+		return nil, limitError("file size %d bytes exceeds max %d bytes", info.Size(), opts.MaxFileBytes)
+	}
+
+	data, err := readBounded(f, opts.MaxFileBytes)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDocumentBytes(data, opts)
+}
+
+// ParseDocumentReader reads a bounded SBOM stream (e.g. stdin "-") and parses
+// it into the unified Document IR.
+func ParseDocumentReader(r io.Reader, opts ParseOptions) (*Document, error) {
+	opts = opts.withDefaults()
+	data, err := readBounded(r, opts.MaxFileBytes)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDocumentBytes(data, opts)
+}
+
+// ParseDocumentBytes detects or enforces the SBOM format (SPDX 2.3 or CycloneDX
+// 1.5-1.7 JSON), rejects XML inputs clearly, and parses into the unified IR.
+func ParseDocumentBytes(data []byte, opts ParseOptions) (*Document, error) {
+	opts = opts.withDefaults()
+	if int64(len(data)) > opts.MaxFileBytes {
+		return nil, limitError("input exceeds max %d bytes", opts.MaxFileBytes)
+	}
+	if !utf8.Valid(data) {
+		return nil, errors.New("invalid UTF-8 in SBOM input")
+	}
+
+	trimmed := bytes.TrimLeft(data, " \t\r\n")
+	if len(trimmed) == 0 {
+		return nil, errors.New("empty SBOM input")
+	}
+	if trimmed[0] == '<' {
+		return nil, errors.New("XML SBOM input is not supported; please provide JSON (SPDX 2.3 or CycloneDX 1.5-1.7)")
+	}
+
+	format, err := ParseInputFormat(string(opts.InputFormat))
+	if err != nil {
+		return nil, err
+	}
+	if format == InputFormatAuto {
+		format, err = detectJSONFormat(data, opts)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	switch format {
+	case InputFormatCycloneDX:
+		return parseCycloneDXBytes(data, opts)
+	case InputFormatSPDX:
+		spdxDoc, err := ParseSBOMBytes(data, opts)
+		if err != nil {
+			return nil, err
+		}
+		return spdxDoc.ToDocument(), nil
+	default:
+		return nil, fmt.Errorf("unsupported input format %q", format)
+	}
+}
+
+func detectJSONFormat(data []byte, opts ParseOptions) (InputFormat, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return "", fmt.Errorf("invalid JSON: %w", err)
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return "", errors.New("SBOM JSON root must be an object")
+	}
+
+	seen := make(map[string]struct{})
+	hasSPDX := false
+	for dec.More() {
+		key, err := nextObjectKey(dec, seen)
+		if err != nil {
+			return "", err
+		}
+		switch key {
+		case "bomFormat":
+			s, err := readString(dec, opts.MaxIdentityStringLen, "bomFormat")
+			if err != nil {
+				return "", err
+			}
+			if s == "CycloneDX" {
+				return InputFormatCycloneDX, nil
+			}
+			return "", fmt.Errorf("unsupported bomFormat %q (expected CycloneDX)", s)
+		case "spdxVersion", "packages":
+			hasSPDX = true
+			if err := skipValue(dec, opts, 2); err != nil {
+				return "", err
+			}
+		default:
+			if err := skipValue(dec, opts, 2); err != nil {
+				return "", err
+			}
+		}
+	}
+	if hasSPDX {
+		return InputFormatSPDX, nil
+	}
+	return "", errors.New("unrecognized SBOM JSON format (expected SPDX 2.3 or CycloneDX 1.5-1.7 JSON)")
+}
+
 // ParseSBOMFile opens file safely (optional root confinement and no-follow),
 // verifies it is a regular file on the open descriptor, reads at most
-// opts.MaxFileBytes, and decodes strictly.
+// opts.MaxFileBytes, and decodes strictly as SPDX 2.3 JSON.
 func ParseSBOMFile(file string, opts ParseOptions) (*SBOM, error) {
 	opts = opts.withDefaults()
 
@@ -128,7 +271,7 @@ func ParseSBOMFile(file string, opts ParseOptions) (*SBOM, error) {
 }
 
 // ParseSBOMReader reads a bounded SBOM stream (e.g. stdin "-") and decodes it
-// strictly. Regular-file checks are intentionally skipped for streams.
+// strictly as SPDX 2.3 JSON. Regular-file checks are intentionally skipped for streams.
 func ParseSBOMReader(r io.Reader, opts ParseOptions) (*SBOM, error) {
 	opts = opts.withDefaults()
 	data, err := readBounded(r, opts.MaxFileBytes)

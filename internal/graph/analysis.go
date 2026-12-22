@@ -86,14 +86,16 @@ type DiffEntry struct {
 
 // DiffResult summarizes package and downstream-impact differences between two graphs.
 type DiffResult struct {
-	BaseSpec      string      `json:"baseSpec,omitempty"`
-	HeadSpec      string      `json:"headSpec,omitempty"`
-	Scope         Scope       `json:"scope"`
-	Added         []DiffEntry `json:"added"`
-	Removed       []DiffEntry `json:"removed"`
-	Changed       []DiffEntry `json:"changed"`
-	NewHighImpact []DiffEntry `json:"newHighImpact"`
-	Warnings      []string    `json:"warnings,omitempty"`
+	BaseFormat    sbom.InputFormat `json:"baseFormat,omitempty"`
+	HeadFormat    sbom.InputFormat `json:"headFormat,omitempty"`
+	BaseSpec      string           `json:"baseSpec,omitempty"`
+	HeadSpec      string           `json:"headSpec,omitempty"`
+	Scope         Scope            `json:"scope"`
+	Added         []DiffEntry      `json:"added"`
+	Removed       []DiffEntry      `json:"removed"`
+	Changed       []DiffEntry      `json:"changed"`
+	NewHighImpact []DiffEntry      `json:"newHighImpact"`
+	Warnings      []string         `json:"warnings,omitempty"`
 }
 
 // DiffGraphs compares downstream impact between base and head graphs.
@@ -115,6 +117,8 @@ func DiffGraphs(ctx context.Context, base, head *Graph, opts BlastOptions, highI
 	}
 
 	res := &DiffResult{
+		BaseFormat:    base.Diagnostics.Format,
+		HeadFormat:    head.Diagnostics.Format,
 		BaseSpec:      base.Diagnostics.SpecVersion,
 		HeadSpec:      head.Diagnostics.SpecVersion,
 		Scope:         head.Diagnostics.Scope,
@@ -122,6 +126,9 @@ func DiffGraphs(ctx context.Context, base, head *Graph, opts BlastOptions, highI
 		Removed:       make([]DiffEntry, 0),
 		Changed:       make([]DiffEntry, 0),
 		NewHighImpact: make([]DiffEntry, 0),
+	}
+	if base.Diagnostics.Format != "" && head.Diagnostics.Format != "" && base.Diagnostics.Format != head.Diagnostics.Format {
+		res.Warnings = append(res.Warnings, "cross-format diff: comparing "+string(base.Diagnostics.Format)+" against "+string(head.Diagnostics.Format))
 	}
 
 	seenKeys := make(map[string]struct{}, len(baseStats)+len(headStats))

@@ -87,24 +87,25 @@ func (o BuildOptions) withDefaults() BuildOptions {
 
 // GraphDiagnostics captures completeness metrics and warnings from graph construction.
 type GraphDiagnostics struct {
-	SpecVersion         string         `json:"specVersion,omitempty"`
-	Scope               Scope          `json:"scope"`
-	PackageCount        int            `json:"packageCount"`
-	WithPURL            int            `json:"withPurl"`
-	PURLCoveragePct     float64        `json:"purlCoveragePct"`
-	IncludedByType      map[string]int `json:"includedByType"`
-	LinkEdges           int            `json:"linkEdges"`
-	SkippedByType       map[string]int `json:"skippedByType"`
-	DuplicateEdges      int            `json:"duplicateEdges"`
-	SelfEdges           int            `json:"selfEdges"`
-	DanglingRefs        int            `json:"danglingRefs"`
-	DanglingNoAssertion int            `json:"danglingNoAssertion"`
-	DanglingNone        int            `json:"danglingNone"`
-	DanglingExternal    int            `json:"danglingExternal"`
-	DanglingUnknown     int            `json:"danglingUnknown"`
-	RootIDs             []string       `json:"rootIds"`
-	CycleCount          int            `json:"cycleCount"`
-	Warnings            []string       `json:"warnings,omitempty"`
+	Format              sbom.InputFormat `json:"format,omitempty"`
+	SpecVersion         string           `json:"specVersion,omitempty"`
+	Scope               Scope            `json:"scope"`
+	PackageCount        int              `json:"packageCount"`
+	WithPURL            int              `json:"withPurl"`
+	PURLCoveragePct     float64          `json:"purlCoveragePct"`
+	IncludedByType      map[string]int   `json:"includedByType"`
+	LinkEdges           int              `json:"linkEdges"`
+	SkippedByType       map[string]int   `json:"skippedByType"`
+	DuplicateEdges      int              `json:"duplicateEdges"`
+	SelfEdges           int              `json:"selfEdges"`
+	DanglingRefs        int              `json:"danglingRefs"`
+	DanglingNoAssertion int              `json:"danglingNoAssertion"`
+	DanglingNone        int              `json:"danglingNone"`
+	DanglingExternal    int              `json:"danglingExternal"`
+	DanglingUnknown     int              `json:"danglingUnknown"`
+	RootIDs             []string         `json:"rootIds"`
+	CycleCount          int              `json:"cycleCount"`
+	Warnings            []string         `json:"warnings,omitempty"`
 }
 
 // Graph represents a deterministic dependency graph keyed by package SPDXID.
