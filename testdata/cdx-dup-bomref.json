@@ -1,0 +1,8 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "components": [
+    { "type": "library", "bom-ref": "dup-ref", "name": "a" },
+    { "type": "library", "bom-ref": "dup-ref", "name": "b" }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "packages": [
+    {
+      "SPDXID": "s1",
+      "name": "self"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "s1",
+      "relatedSpdxElement": "s1",
+      "relationshipType": "DEPENDS_ON"
+    }
+  ]
+}
