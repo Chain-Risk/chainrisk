@@ -11,32 +11,36 @@ package cli
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/Chain-Risk/chainrisk/internal/graph"
-	"github.com/Chain-Risk/chainrisk/internal/sbom"
+	"github.com/Chain-Risk/chainrisk/internal/sanitize"
 )
 
-func RunBlast(file string, target string) {
-	result, err := sbom.ParseSBOM(file)
+// RunBlast parses an SBOM file (or stdin when file is "-") and prints the
+// blast radius for target to stdout.
+func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Writer, opts Options) error {
+	_ = stderr
+	result, err := loadSBOM(file, stdin, opts)
 	if err != nil {
-		fmt.Println("Error:", err)
-		return
+		return wrapParseErr(file, err)
 	}
 
 	g := graph.BuildGraph(result)
 	affected := g.BlastRadius(target)
 
-	PrintHeader("BLAST RADIUS", "🚨")
+	WriteHeader(stdout, "BLAST RADIUS", "🚨", opts)
 
-	fmt.Println("🎯 Target: ", target)
+	_, _ = fmt.Fprintln(stdout, "🎯 Target: ", sanitize.Terminal(target))
+	_, _ = fmt.Fprintln(stdout)
 
-	fmt.Println()
-
-	PrintSection("Affected Components:", "📦")
+	WriteSection(stdout, "Affected Components:", "📦", opts)
 	for _, node := range affected {
-		fmt.Println("  •", node)
+		_, _ = fmt.Fprintln(stdout, "  •", sanitize.Terminal(node))
 	}
 
-	fmt.Println()
-	fmt.Printf("⚡ Total Impact: %d components\n", len(affected))
+	_, _ = fmt.Fprintln(stdout)
+	_, _ = fmt.Fprintf(stdout, "⚡ Total Impact: %d components\n", len(affected))
+
+	return nil
 }

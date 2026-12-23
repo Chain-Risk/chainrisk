@@ -11,22 +11,27 @@ package cli
 
 import (
 	"fmt"
-	"github.com/Chain-Risk/chainrisk/internal/graph"
-	"github.com/Chain-Risk/chainrisk/internal/sbom"
+	"io"
 	"sort"
+
+	"github.com/Chain-Risk/chainrisk/internal/graph"
+	"github.com/Chain-Risk/chainrisk/internal/sanitize"
 )
 
 /*TO DO SPDX incorporation along with jsongold*/
-func RunSBOMInfo(file string) {
-	result, err := sbom.ParseSBOM(file)
+
+// RunSBOMInfo parses an SBOM file (or stdin when file is "-") and prints
+// package count and dependency edges to stdout.
+func RunSBOMInfo(file string, stdin io.Reader, stdout, stderr io.Writer, opts Options) error {
+	_ = stderr
+	result, err := loadSBOM(file, stdin, opts)
 	if err != nil {
-		fmt.Println("Error:", err)
-		return
+		return wrapParseErr(file, err)
 	}
 
-	PrintHeader("SBOM INFO", "📊")
+	WriteHeader(stdout, "SBOM INFO", "📊", opts)
 
-	fmt.Println("📦 Total Packages:", len(result.Packages))
+	_, _ = fmt.Fprintln(stdout, "📦 Total Packages:", len(result.Packages))
 
 	g := graph.BuildGraph(result)
 
@@ -37,11 +42,14 @@ func RunSBOMInfo(file string) {
 	}
 	sort.Strings(nodes)
 
-	fmt.Println("\n🔗 Dependency Graph:")
+	_, _ = fmt.Fprintln(stdout, "\n🔗 Dependency Graph:")
 
 	for _, node := range nodes {
+		safeNode := sanitize.Terminal(node)
 		for _, n := range g.Adjacency[node] {
-			fmt.Println("  •", node, "→", n)
+			_, _ = fmt.Fprintln(stdout, "  •", safeNode, "→", sanitize.Terminal(n))
 		}
 	}
+
+	return nil
 }
