@@ -1,0 +1,13 @@
+{
+  "packages": [
+    {
+      "SPDXID": "only-a",
+      "name": "a"
+    },
+    {
+      "SPDXID": "only-b",
+      "name": "b"
+    }
+  ],
+  "relationships": []
+}
