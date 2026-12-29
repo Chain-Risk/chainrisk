@@ -35,12 +35,21 @@ chainrisk diff examples/base.cdx.json examples/head.cdx.json --format=markdown
 ```
 Notice `lodash` is reported as **changed** (`4.17.20 → 4.17.21`, `+1 impacted: pkg:npm/billing-worker`) instead of a false removed+added pair.
 
-### 4. Correlate Offline Trivy Findings & Visualize
+### 4. Developer Metrics Dashboard & Risk Scoring
 ```bash
+# Terminal KPI cards, ecosystem & depth bar charts, quality bars, and actionable insights
+chainrisk metrics examples/base.cdx.json --vuln-report=examples/trivy-vuln-report.json
+
+# Export metrics as Markdown for PR comments or JSON (schemaVersion: "v1")
+chainrisk metrics examples/base.cdx.json --vuln-report=examples/trivy-vuln-report.json --format=markdown
+chainrisk metrics examples/base.cdx.json --format=json
+
+# Correlate offline Trivy findings with 0-100 reachability risk scoring
 chainrisk blast examples/base.cdx.json \
   --target=lodash \
   --vuln-report=examples/trivy-vuln-report.json \
-  --policy=examples/.chainrisk.json
+  --policy=examples/.chainrisk.json \
+  --score
 
 # Generate a visual diagram for GitHub/VS Code (Mermaid) or Graphviz (DOT)
 chainrisk blast examples/head.cdx.json --target=lodash --format=mermaid

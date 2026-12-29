@@ -9,18 +9,24 @@ Complete technical guide for installing, verifying, configuring, and running `ch
 ### Go Install
 
 ```bash
-go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v0.4.0
+# Always install the latest release
+go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@latest
+
+# Or pin a specific release tag for reproducible CI builds
+go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v0.5.0
 ```
+
+> **Note:** `@latest` is Go's built-in module version query that automatically resolves to the newest semver release tag (e.g. `v0.5.0`).
 
 ### Pre-built Binaries & Signature Verification
 
-Download archives for Linux, macOS, and Windows (`amd64` / `arm64`) from [GitHub Releases](https://github.com/Chain-Risk/chainrisk/releases/tag/v0.4.0), then verify with Cosign and SHA-256:
+Download archives for Linux, macOS, and Windows (`amd64` / `arm64`) from [GitHub Releases (Latest)](https://github.com/Chain-Risk/chainrisk/releases/latest), then verify with Cosign and SHA-256:
 
 ```bash
 cosign verify-blob \
   --certificate checksums.txt.pem \
   --signature checksums.txt.sig \
-  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v0.4.0" \
+  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v0.5.0" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   checksums.txt
 
@@ -30,7 +36,11 @@ sha256sum -c checksums.txt --ignore-missing
 ### Container Image (GHCR)
 
 ```bash
-docker run --rm -i ghcr.io/chain-risk/chainrisk:v0.4.0 inspect - < sbom.json
+# Latest release
+docker run --rm -i ghcr.io/chain-risk/chainrisk:latest metrics - < sbom.json
+
+# Or pinned tag
+docker run --rm -i ghcr.io/chain-risk/chainrisk:v0.5.0 inspect - < sbom.json
 ```
 
 ### Build from Source
@@ -56,6 +66,7 @@ A release formula template is maintained at [`packaging/homebrew/chainrisk.rb.tm
 | `blast` | `chainrisk blast [options] <file\|-> --target=<dep>` | Compute downstream blast radius for a target resolved by `SPDXID` → PURL → `name@version` → unique `name`. |
 | `chokepoints` | `chainrisk chokepoints [options] <file\|->` | Rank packages by total downstream impact descending (ties: direct impact desc, ID asc). |
 | `diff` | `chainrisk diff [options] <base\|-> <head\|->` | Compare added, removed, version-changed, and exact downstream impacted-component deltas across two SBOMs. |
+| `metrics` | `chainrisk metrics [options] <file\|->` | Display a terminal dashboard (or JSON/Markdown) with KPI cards, health grade (`A–F`), ecosystem & depth bar charts, quality bars, top chokepoints, vuln exposure, and developer insights. |
 | `completion` | `chainrisk completion <bash\|zsh\|fish>` | Output shell completion script. |
 | `version` | `chainrisk version [options]` | Print `chainrisk <Version> (commit: <Commit>, date: <Date>)`. |
 
@@ -70,10 +81,12 @@ A release formula template is maintained at [`packaging/homebrew/chainrisk.rb.tm
 | `--include-contains` | `false` | Include `CONTAINS` relationships (e.g., nested CycloneDX components or container layers). |
 | `--format text\|json\|sarif\|mermaid\|markdown\|dot` | `text` | Output format. JSON uses `"schemaVersion": "v1"` without pre-sanitizing raw strings. |
 | `--policy <path>` | *(unset)* | Strict JSON policy file (`.chainrisk.json`) with default thresholds and expiring waivers. |
-| `--vuln-report <path>` | *(unset)* | Offline Trivy, Grype, OSV-Scanner, or OpenVEX JSON report for correlation. |
+| `--vuln-report <path>` | *(unset)* | Offline Trivy, Grype, OSV-Scanner, or OpenVEX JSON report for correlation and risk scoring. |
 | `--target <dep>` | *(required for `blast`)* | Target dependency (may only be specified once). |
 | `--show-paths` | `false` | Print shortest propagation paths in text `blast` output. |
-| `--top <N>` | `10` | Number of chokepoints displayed by `chokepoints`. |
+| `--score` | `false` | `blast`: compute a deterministic 0–100 offline reachability risk score (`depth` decay, link weight, severity, OpenVEX). |
+| `--depth-decay <f>` | `0.7` | `blast`/`metrics`: per-hop risk attenuation factor in `(0, 1]`. |
+| `--top <N>` | `10` (`5` in `metrics`) | Number of top chokepoints (and risky packages in `metrics`) displayed. |
 | `--fail-on-impact <N>` | *(unset)* | `blast`: exit `3` when total downstream impact `>= N` (excludes target). |
 | `--fail-on-vuln-impact <N>` | *(unset)* | `blast`/`chokepoints`: exit `3` when a vulnerable package's downstream impact `>= N`. |
 | `--fail-on-new-high-impact <N>` | *(unset)* | `diff`: exit `3` when any added or increased-impact package meets `>= N`. |
@@ -118,9 +131,9 @@ See [`examples/.chainrisk.json`](../examples/.chainrisk.json) for a ready-to-use
 ## GitHub Action
 
 ```yaml
-- uses: Chain-Risk/chainrisk@v0.4.0
+- uses: Chain-Risk/chainrisk@v0.5.0
   with:
-    version: v0.4.0
+    version: latest # resolves to newest release tag before Cosign verification (or pin e.g. v0.5.0)
     command: diff
     file: examples/base.cdx.json
     head-file: examples/head.cdx.json
@@ -131,7 +144,7 @@ See [`examples/.chainrisk.json`](../examples/.chainrisk.json) for a ready-to-use
     verify-cosign: "true" # default
 ```
 
-Supports Linux, macOS, and Windows (`.zip` archive handling). Outputs: `exit-code` (`0–4`) and `sarif-path`. See [`examples/github-workflow.yml`](../examples/github-workflow.yml).
+Supports `inspect`, `blast`, `chokepoints`, `diff`, and `metrics` on Linux, macOS, and Windows (`.zip` archive handling). Outputs: `exit-code` (`0–4`) and `sarif-path`. See [`examples/github-workflow.yml`](../examples/github-workflow.yml).
 
 ---
 

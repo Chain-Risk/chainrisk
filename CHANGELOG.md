@@ -2,6 +2,15 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v0.5.0 (2026-12-29)
+
+### Added
+- **Developer metrics & insights dashboard (`chainrisk metrics`):** computes structural KPIs, health grade (`A–F`), ecosystem breakdown, depth distribution histogram, SBOM hygiene bars (PURL/version/linked coverage), top chokepoints, optional vulnerability exposure, and actionable developer insights — rendered with Unicode box-drawing and ANSI-aware bar charts (respecting `--no-color` / `NO_COLOR`), plus JSON (`schemaVersion: "v1"`) and Markdown formats (`internal/graph/metrics.go`, `internal/cli/metrics.go`, `internal/format/markdown.go`).
+- **Offline reachability risk scoring (`blast --score`, `--depth-decay`):** computes a deterministic 0–100 score combining depth decay along shortest paths, edge relationship weights (`STATIC_LINK`/`DYNAMIC_LINK`, `DEPENDS_ON`, `CONTAINS`, dev/build/optional), vulnerability severity, and OpenVEX suppression (`internal/graph/score.go`, `internal/graph/builder.go`).
+- **Per-package OpenVEX suppression tracking** (`SuppressedByPackageID` on `vuln.Report` in `internal/vuln/vuln.go`) so suppressed target vulnerabilities clearly report `0.0/100 MINIMAL` under `blast --score`.
+- **`latest` install & Action support:** `action.yml` now supports `version: latest` (default, resolved to the newest release tag before Cosign verification) and `command: metrics`. `README.md` and `docs/USAGE.md` now lead with `@latest`, `:latest`, and `/releases/latest` install instructions alongside pinned CI examples.
+- Updated shell completions (`bash`/`zsh`/`fish`) and unit/CLI tests (`internal/graph/v05_test.go`, `internal/cli/metrics_test.go`).
+
 ## v0.4.0 (2026-12-29)
 
 ### Added

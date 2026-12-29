@@ -54,7 +54,17 @@ func BlastMarkdown(g *graph.Graph, res *graph.BlastResult, policyFailed bool) st
 	_, _ = fmt.Fprintf(&b, "### ChainRisk Blast Radius (%s)\n\n", status)
 	_, _ = fmt.Fprintf(&b, "- **Target:** `%s`\n", mdCell(g.DisplayLabel(res.TargetID)))
 	_, _ = fmt.Fprintf(&b, "- **Scope:** `%s`\n", mdCell(string(g.Diagnostics.Scope)))
-	_, _ = fmt.Fprintf(&b, "- **Downstream Impact:** %d (direct: %d, transitive: %d)\n\n", res.TotalDownstream, res.DirectCount, res.TransitiveCount)
+	_, _ = fmt.Fprintf(&b, "- **Downstream Impact:** %d (direct: %d, transitive: %d)\n", res.TotalDownstream, res.DirectCount, res.TransitiveCount)
+	if res.RiskScore != nil {
+		rs := res.RiskScore
+		vex := ""
+		if rs.SuppressedByVEX {
+			vex = " (OpenVEX suppressed)"
+		}
+		_, _ = fmt.Fprintf(&b, "- **Reachability Risk Score:** **%.1f/100** (`%s`)%s — weightedImpact=%.2f, decay=%.2f, avgLink=%.2f, severity=%.2f\n",
+			rs.Score, mdCell(rs.Level), vex, rs.WeightedImpact, rs.DepthDecay, rs.AvgLinkWeight, rs.SeverityFactor)
+	}
+	b.WriteByte('\n')
 	if len(res.Impacted) > 0 {
 		b.WriteString("| Depth | Kind | Component |\n| ---: | :--- | :--- |\n")
 		for _, e := range res.Impacted {
@@ -76,6 +86,42 @@ func ChokepointsMarkdown(g *graph.Graph, scope graph.Scope, cps []graph.Chokepoi
 	b.WriteString("| Rank | Package | Downstream | Direct | Transitive |\n| ---: | :--- | ---: | ---: | ---: |\n")
 	for i, cp := range cps {
 		_, _ = fmt.Fprintf(&b, "| %d | `%s` | %d | %d | %d |\n", i+1, mdCell(g.DisplayLabel(cp.SPDXID)), cp.TotalDownstream, cp.DirectCount, cp.TransitiveCount)
+	}
+	return b.String()
+}
+
+// MetricsMarkdown renders developer metrics and insights as Markdown tables.
+func MetricsMarkdown(m *graph.GraphMetrics) string {
+	var b strings.Builder
+	_, _ = fmt.Fprintf(&b, "### ChainRisk Developer Metrics (Health: %s — %d/100)\n\n", mdCell(m.HealthGrade), m.HealthScore)
+	b.WriteString("| Metric | Value |\n| :--- | ---: |\n")
+	_, _ = fmt.Fprintf(&b, "| Scope | `%s` |\n", mdCell(string(m.Scope)))
+	_, _ = fmt.Fprintf(&b, "| Packages / Edges | %d / %d |\n", m.PackageCount, m.EdgeCount)
+	_, _ = fmt.Fprintf(&b, "| Roots / Orphans | %d / %d |\n", m.RootCount, m.OrphanCount)
+	_, _ = fmt.Fprintf(&b, "| Direct / Transitive | %d / %d |\n", m.DirectDepCount, m.TransitiveDepCount)
+	_, _ = fmt.Fprintf(&b, "| Max / Avg Depth | %d / %.2f |\n", m.MaxDepth, m.AvgDepth)
+	_, _ = fmt.Fprintf(&b, "| Amplification Ratio | %.2fx |\n", m.AmplificationRatio)
+	_, _ = fmt.Fprintf(&b, "| PURL / Version Coverage | %.1f%% / %.1f%% |\n", m.PURLCoveragePct, m.VersionCoveragePct)
+	_, _ = fmt.Fprintf(&b, "| Cycles (SCCs) / Dangling | %d / %d |\n", m.CycleCount, m.DanglingRefs)
+	if len(m.Ecosystems) > 0 {
+		b.WriteString("\n#### Ecosystems\n\n| Ecosystem | Count | Share |\n| :--- | ---: | ---: |\n")
+		for _, eco := range m.Ecosystems {
+			_, _ = fmt.Fprintf(&b, "| `%s` | %d | %.1f%% |\n", mdCell(eco.Name), eco.Count, eco.Pct)
+		}
+	}
+	if m.Vulns != nil {
+		_, _ = fmt.Fprintf(&b, "\n#### Vulnerability Exposure\n\n- **Overall Risk:** **%.1f/100** (`%s`)\n- **Findings:** %d (matched packages: %d, reachable: %d, VEX suppressed: %d)\n",
+			m.Vulns.OverallRiskScore, mdCell(m.Vulns.OverallRiskLevel), m.Vulns.TotalFindings, m.Vulns.MatchedPackages, m.Vulns.ReachablePackages, m.Vulns.SuppressedByVEX)
+	}
+	if len(m.Insights) > 0 {
+		b.WriteString("\n#### Developer Insights\n\n")
+		for _, ins := range m.Insights {
+			_, _ = fmt.Fprintf(&b, "- **[%s] %s:** %s", strings.ToUpper(mdCell(ins.Level)), mdCell(ins.Title), mdCell(ins.Detail))
+			if ins.Action != "" {
+				_, _ = fmt.Fprintf(&b, " _Next:_ %s", mdCell(ins.Action))
+			}
+			b.WriteByte('\n')
+		}
 	}
 	return b.String()
 }

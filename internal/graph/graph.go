@@ -119,7 +119,16 @@ type Graph struct {
 	Reverse     map[string][]string
 	PURLIndex   map[string][]string
 	NameIndex   map[string][]string
+	EdgeTypes   map[string]string // keyed by from + "\x00" + to -> relationship type
 	Diagnostics GraphDiagnostics
+}
+
+// EdgeType returns the recorded relationship type for edge (from -> to), if known.
+func (g *Graph) EdgeType(from, to string) string {
+	if g == nil || g.EdgeTypes == nil {
+		return ""
+	}
+	return g.EdgeTypes[from+"\x00"+to]
 }
 
 // SortedIDs returns all package IDs in deterministic ascending order.

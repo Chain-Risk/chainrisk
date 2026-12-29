@@ -8,10 +8,11 @@ branding:
 
 inputs:
   version:
-    description: "Pinned chainrisk release tag (e.g. v0.2.0)"
-    required: true
+    description: "ChainRisk release tag (e.g. v0.5.0) or 'latest'"
+    required: false
+    default: "latest"
   command:
-    description: "Subcommand to run: inspect, blast, chokepoints, or diff"
+    description: "Subcommand to run: inspect, blast, chokepoints, diff, or metrics"
     required: true
     default: "blast"
   file:
@@ -30,7 +31,7 @@ inputs:
     required: false
     default: "runtime"
   format:
-    description: "Output format: text, json, sarif, mermaid"
+    description: "Output format: text, json, sarif, mermaid, markdown, dot"
     required: false
     default: "sarif"
   sarif-output:
@@ -85,6 +86,9 @@ runs:
         CR_VERIFY_COSIGN: ${{ inputs.verify-cosign }}
       run: |
         set -euo pipefail
+        if [ "$CR_VERSION" = "latest" ] || [ -z "$CR_VERSION" ]; then
+          CR_VERSION="$(curl -fsSL "https://api.github.com/repos/${CR_REPO}/releases/latest" | jq -r '.tag_name')"
+        fi
         ver="${CR_VERSION#v}"
         arch="$(uname -m)"
         case "$arch" in
@@ -163,7 +167,7 @@ runs:
             [ -n "$CR_FAIL_ON_NEW_HIGH" ] && args+=("--fail-on-new-high-impact=${CR_FAIL_ON_NEW_HIGH}")
             args+=("--" "$CR_FILE" "$CR_HEAD_FILE")
             ;;
-          inspect|chokepoints)
+          inspect|chokepoints|metrics)
             args+=("--" "$CR_FILE")
             ;;
           *)

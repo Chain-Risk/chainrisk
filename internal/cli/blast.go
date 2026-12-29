@@ -78,6 +78,19 @@ func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Wri
 		return wrapSanitizedErr(err)
 	}
 
+	if opts.Score {
+		scoreIn := graph.ScoreInput{DepthDecay: opts.DepthDecay}
+		if vulns != nil {
+			if vs, ok := vulns.ByPackageID[res.TargetID]; ok {
+				scoreIn.MaxSeverity = vs.MaxSeverity
+				scoreIn.VulnCount = vs.Count
+			} else if vulns.SuppressedByPackageID[res.TargetID] {
+				scoreIn.SuppressedByVEX = true
+			}
+		}
+		res.RiskScore = g.ComputeRiskScore(res, scoreIn)
+	}
+
 	targetKey := graph.CanonicalPackageKey(res.Target)
 	_, waived := waivers[targetKey]
 	if !waived {
@@ -120,7 +133,24 @@ func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Wri
 		if vulns != nil {
 			if vs, ok := vulns.ByPackageID[res.TargetID]; ok {
 				_, _ = fmt.Fprintf(&buf, "Known Vulnerabilities on Target: %d (max severity: %s)\n", vs.Count, sanitize.Terminal(vs.MaxSeverity))
+			} else if vulns.SuppressedByPackageID[res.TargetID] {
+				_, _ = fmt.Fprintln(&buf, "Known Vulnerabilities on Target: suppressed by OpenVEX")
 			}
+		}
+		if res.RiskScore != nil {
+			rs := res.RiskScore
+			bar := renderBar(rs.Score, 100, 18)
+			p := newPalette(opts.NoColor)
+			_, _ = fmt.Fprintf(&buf, "Reachability Risk: %s %s %s\n",
+				p.riskColor(rs.Level, bar),
+				p.bold(fmt.Sprintf("%.1f/100", rs.Score)),
+				p.riskColor(rs.Level, rs.Level))
+			_, _ = fmt.Fprintf(&buf, "  factors: weightedImpact=%.2f (decay=%.2f, avgLink=%.2f) · severity=%.2f",
+				rs.WeightedImpact, rs.DepthDecay, rs.AvgLinkWeight, rs.SeverityFactor)
+			if rs.SuppressedByVEX {
+				_, _ = fmt.Fprint(&buf, " · OpenVEX suppressed")
+			}
+			_, _ = fmt.Fprintln(&buf)
 		}
 		_, _ = fmt.Fprintln(&buf)
 

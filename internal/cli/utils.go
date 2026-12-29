@@ -61,6 +61,8 @@ type Options struct {
 	InputFormat            string
 	PolicyPath             string
 	VulnReportPath         string
+	Score                  bool
+	DepthDecay             float64
 }
 
 func (o Options) parseOptions() (sbom.ParseOptions, error) {
