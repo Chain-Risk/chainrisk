@@ -41,7 +41,7 @@ func TestParseCycloneDXFixtures(t *testing.T) {
 	}
 
 	// Duplicate bom-ref rejected.
-	if _, err := ParseDocumentFile("../../testdata/cdx-dup-bomref.json", DefaultParseOptions()); err == nil || !strings.Contains(err.Error(), "duplicate CycloneDX bom-ref") {
+	if _, err = ParseDocumentFile("../../testdata/cdx-dup-bomref.json", DefaultParseOptions()); err == nil || !strings.Contains(err.Error(), "duplicate CycloneDX bom-ref") {
 		t.Errorf("expected duplicate bom-ref error, got %v", err)
 	}
 

@@ -31,9 +31,9 @@ func TestWriteFileAtomicAndModes(t *testing.T) {
 		t.Fatalf("content = %q", string(data))
 	}
 	if runtime.GOOS != "windows" {
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			t.Fatal(statErr)
 		}
 		if perm := info.Mode().Perm(); perm != 0o600 {
 			t.Errorf("perm = %#o, want 0600", perm)
@@ -41,13 +41,13 @@ func TestWriteFileAtomicAndModes(t *testing.T) {
 	}
 
 	// Overwrite with 0644.
-	if err := WriteFile(path, []byte(`v2`), WriteOptions{Perm: 0o644}); err != nil {
+	if err = WriteFile(path, []byte(`v2`), WriteOptions{Perm: 0o644}); err != nil {
 		t.Fatalf("WriteFile 0644: %v", err)
 	}
 	if runtime.GOOS != "windows" {
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			t.Fatal(statErr)
 		}
 		if perm := info.Mode().Perm(); perm != 0o644 {
 			t.Errorf("perm = %#o, want 0644", perm)

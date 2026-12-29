@@ -118,7 +118,7 @@ func TestRunFlagShapedFileAfterDoubleDash(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read sample: %v", err)
 	}
-	if err := os.WriteFile(dashFile, data, 0o600); err != nil {
+	if err = os.WriteFile(dashFile, data, 0o600); err != nil {
 		t.Fatalf("write dash file: %v", err)
 	}
 	origWD, err := os.Getwd()

@@ -180,9 +180,9 @@ func TestResolveTarget(t *testing.T) {
 		{"zlib@1.2.13", "SPDXRef-z1"},
 		{"grpc", "SPDXRef-grpc"},
 	} {
-		got, err := g.ResolveTarget(tc.target)
-		if err != nil || got != tc.want {
-			t.Errorf("ResolveTarget(%q) = (%q, %v), want %q", tc.target, got, err, tc.want)
+		got, resolveErr := g.ResolveTarget(tc.target)
+		if resolveErr != nil || got != tc.want {
+			t.Errorf("ResolveTarget(%q) = (%q, %v), want %q", tc.target, got, resolveErr, tc.want)
 		}
 	}
 
