@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Chain-Risk/chainrisk/actions/workflows/ci.yml"><img src="https://github.com/Chain-Risk/chainrisk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/Chain-Risk/chainrisk/releases/latest"><img src="https://img.shields.io/badge/release-v0.6.0-0ea5e9.svg" alt="Release v0.6.0"></a>
+  <a href="https://github.com/Chain-Risk/chainrisk/releases/latest"><img src="https://img.shields.io/badge/release-v0.7.0-0ea5e9.svg" alt="Release v0.7.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache 2.0 License"></a>
   <img src="https://img.shields.io/badge/dependencies-zero%20external-brightgreen.svg" alt="Zero External Dependencies">
   <img src="https://img.shields.io/badge/mode-100%25%20offline-lightgrey.svg" alt="100% Offline">
@@ -76,7 +76,7 @@ go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@latest
 docker run --rm -i ghcr.io/chain-risk/chainrisk:latest version
 ```
 
-*(Pre-built binaries for Linux, macOS, and Windows + signed checksums are always at [Releases / Latest](https://github.com/Chain-Risk/chainrisk/releases/latest). For reproducible CI builds, pin an explicit tag like `@v0.6.0` or `:v0.6.0`.)*
+*(Pre-built binaries for Linux, macOS, and Windows + signed checksums are always at [Releases / Latest](https://github.com/Chain-Risk/chainrisk/releases/latest). For reproducible CI builds, pin an explicit tag like `@v0.7.0` or `:v0.7.0`.)*
 
 ### Try the 5 Everyday Scenarios
 
@@ -132,12 +132,12 @@ The home README stays light on purpose. Jump straight to the deep dives:
 
 | Guide | What's Inside |
 | :--- | :--- |
-| **[`docs/USAGE.md`](docs/USAGE.md)** | Every command, flag, `@latest` vs pinned install, risk scoring formula, exit codes, `.chainrisk.json` policy schema, GitHub Action, Cosign verification, Homebrew template, `ChainRisk-Lens` pairing, and shell completions. |
-| **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** | System diagrams, unified SBOM IR, SCC-DAG bitset reachability, risk scoring model, metrics pipeline, versionless diff matching, and package layout. |
+| **[`docs/USAGE.md`](docs/USAGE.md)** | Every command, flag, `@latest` vs pinned install, risk scoring formula, exit codes, `.chainrisk.json` policy schema & `policy check/explain`, GitHub Action, Cosign verification, Homebrew template, `ChainRisk-Lens` pairing, and shell completions. |
+| **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** | System diagrams, unified SBOM IR, SCC-DAG bitset reachability, risk scoring model, metrics pipeline, ADRs (`docs/adr/`), and package layout. |
 | **[`docs/EXAMPLES.md`](docs/EXAMPLES.md)** | Step-by-step walkthrough of every runnable example in [`examples/`](examples/). |
 | **[`CONTRIBUTING.md`](CONTRIBUTING.md)** | Hard invariants, local tests, DCO workflow, and links to [Chain-Risk org guidelines](https://github.com/Chain-Risk/.github/blob/main/CONTRIBUTING.md). |
 | **[`SECURITY.md`](SECURITY.md)** & **[`THREAT_MODEL.md`](THREAT_MODEL.md)** | Vulnerability reporting, trust boundaries, and security mitigations. |
-| **[`CHANGELOG.md`](CHANGELOG.md)** | Full version history through `v0.6.0`. |
+| **[`CHANGELOG.md`](CHANGELOG.md)** | Full version history through `v0.7.0`. |
 
 ---
 

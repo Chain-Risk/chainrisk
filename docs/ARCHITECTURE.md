@@ -79,6 +79,14 @@ flowchart TD
 
 ---
 
+## Architecture Decision Records (ADRs)
+
+- [ADR 0001: Zero External Dependencies & Offline Deterministic Core](adr/0001-zero-deps-and-offline-core.md)
+- [ADR 0002: Separation of `chainrisk` and `ChainRisk-Lens`](adr/0002-chainrisk-and-lens-separation.md)
+- [ADR 0003: Versioned JSON Schema (`v1`) & Deterministic Exit Codes (`0–4`)](adr/0003-schema-v1-and-exit-codes.md)
+
+---
+
 ## Security & Trust Model
 
 See [`SECURITY.md`](../SECURITY.md) and [`THREAT_MODEL.md`](../THREAT_MODEL.md) for full threat boundaries and mitigations.

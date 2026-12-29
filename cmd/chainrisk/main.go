@@ -18,6 +18,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Chain-Risk/chainrisk/internal/cli"
 	"github.com/Chain-Risk/chainrisk/internal/format"
@@ -373,6 +374,58 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return ExitOK
 
+	case "policy":
+		if len(cmdArgs) == 0 || cmdArgs[0] == "-h" || cmdArgs[0] == "--help" {
+			writePolicyHelp(stderr)
+			if len(cmdArgs) == 0 {
+				return ExitUsage
+			}
+			return ExitOK
+		}
+		sub := cmdArgs[0]
+		if sub != "check" && sub != "explain" {
+			writeError(stderr, fmt.Sprintf("unknown policy subcommand: %s (allowed: check, explain)", sub))
+			writePolicyHelp(stderr)
+			return ExitUsage
+		}
+		fs := newFlagSet("chainrisk policy " + sub)
+		var opts cli.Options
+		opts.ToolVersion = Version
+		fs.BoolVar(&opts.NoColor, "no-color", noColor, "disable colored output")
+		fs.StringVar(&opts.Format, "format", "text", "output format: text, json")
+		fs.StringVar(&opts.Output, "output", "", "write output atomically to path, or '-' for stdout")
+		fs.StringVar(&opts.RootDir, "root-dir", "", "confine output writes to directory (os.Root)")
+		fs.BoolVar(&opts.Quiet, "quiet", false, "suppress non-fatal warnings on stderr")
+		var failOnExpired bool
+		if sub == "check" {
+			fs.BoolVar(&failOnExpired, "fail-on-expired", false, "exit 3 when expired waivers are present")
+		}
+		vf := map[string]bool{
+			"-format": true, "--format": true,
+			"-output": true, "--output": true,
+			"-root-dir": true, "--root-dir": true,
+		}
+		files, err := parseFilesAndFlags(fs, cmdArgs[1:], 1, vf)
+		if err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				writePolicyHelp(stderr)
+				return ExitOK
+			}
+			writeError(stderr, err.Error())
+			writePolicyHelp(stderr)
+			return ExitUsage
+		}
+		opts.NoColor = cli.IsColorDisabled(opts.NoColor)
+		if opts.Format != "text" && opts.Format != "json" {
+			writeError(stderr, fmt.Sprintf("invalid format %q for policy %s (allowed: text, json)", opts.Format, sub))
+			return ExitUsage
+		}
+		if err := cli.RunPolicy(sub, files[0], stdout, stderr, opts, failOnExpired, time.Time{}); err != nil {
+			writeError(stderr, err.Error())
+			return exitCodeForError(err)
+		}
+		return ExitOK
+
 	case "completion":
 		if len(cmdArgs) == 1 && (cmdArgs[0] == "-h" || cmdArgs[0] == "--help") {
 			_, _ = fmt.Fprintln(stderr, "Usage: chainrisk completion <bash|zsh|fish>")
@@ -590,6 +643,7 @@ Commands:
   chokepoints <file>            Rank highest-impact packages in the graph
   diff <base> <head>            Compare downstream impact between two SBOMs
   metrics <file>                Display developer metrics, charts, and insights
+  policy <check|explain> <file> Validate or explain a .chainrisk.json policy file
   completion <bash|zsh|fish>    Generate shell completion script
   version                       Print version, commit, and build date
 
@@ -790,5 +844,24 @@ Options:
 Exit Codes:
   0  Success
   2  Invalid usage or flags
+`)
+}
+
+func writePolicyHelp(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  chainrisk policy check [options] <file>
+  chainrisk policy explain [options] <file>
+
+Options:
+  --format=<fmt>     Output format: text, json (default: text)
+  --fail-on-expired  check: exit 3 when expired waivers are present
+  --output=<path>    Write output atomically to <path>, or '-' for stdout
+  --root-dir=<dir>   Confine output writes to <dir> (relative path required)
+  --quiet            Suppress non-fatal warnings on stderr
+  --no-color         Disable colored output (also respects NO_COLOR)
+  -h, --help         Show help
+
+Exit Codes:
+  0  Success | 1  Invalid policy / error | 2  Usage | 3  Expired waivers (--fail-on-expired)
 `)
 }
