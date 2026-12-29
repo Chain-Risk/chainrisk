@@ -71,3 +71,54 @@ func TestParseAndCorrelateWithVEX(t *testing.T) {
 		t.Fatalf("expected VEX suppression, got %+v", repSup)
 	}
 }
+
+func TestOpenVEXVersionScopedSuppression(t *testing.T) {
+	doc := &sbom.Document{
+		Format: sbom.InputFormatCycloneDX,
+		Packages: []sbom.Package{
+			{
+				SPDXID:      "foo-1",
+				Name:        "foo",
+				VersionInfo: "1.0.0",
+				ExternalRefs: []sbom.ExternalRef{{
+					ReferenceType:    "purl",
+					ReferenceLocator: "pkg:npm/foo@1.0.0",
+				}},
+			},
+			{
+				SPDXID:      "foo-2",
+				Name:        "foo",
+				VersionInfo: "2.0.0",
+				ExternalRefs: []sbom.ExternalRef{{
+					ReferenceType:    "purl",
+					ReferenceLocator: "pkg:npm/foo@2.0.0",
+				}},
+			},
+		},
+	}
+	g, err := graph.BuildGraph(doc, graph.DefaultBuildOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings := []Finding{
+		{ID: "CVE-2026-9999", Severity: "HIGH", Package: "foo", Version: "1.0.0", PURL: "pkg:npm/foo@1.0.0", Status: "affected", Source: "trivy"},
+		{ID: "CVE-2026-9999", Severity: "HIGH", Package: "foo", Version: "2.0.0", PURL: "pkg:npm/foo@2.0.0", Status: "affected", Source: "trivy"},
+		{ID: "CVE-2026-9999", PURL: "pkg:npm/foo@1.0.0", Status: "not_affected", Source: "openvex"},
+	}
+	rep := &Report{Source: "trivy", ByPackageID: make(map[string]PackageSummary)}
+	Correlate(rep, findings, g)
+	if rep.ByPackageID["foo-1"].Count != 0 {
+		t.Errorf("expected foo@1.0.0 to be suppressed by VEX, got %+v", rep.ByPackageID["foo-1"])
+	}
+	if rep.ByPackageID["foo-2"].Count != 1 {
+		t.Errorf("expected foo@2.0.0 NOT to be suppressed by foo@1.0.0 VEX, got %+v", rep.ByPackageID["foo-2"])
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	for _, raw := range []string{"", "not-json", `{"other": 1}`} {
+		if _, _, err := ParseBytes([]byte(raw)); err == nil {
+			t.Errorf("expected error for %q", raw)
+		}
+	}
+}

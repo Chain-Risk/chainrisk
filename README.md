@@ -86,7 +86,7 @@ Rather than replacing CVE databases, ChainRisk operates directly on **SPDX 2.3 J
 ### Using Go
 
 ```bash
-go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v0.2.0
+go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v0.3.0
 ```
 
 ### Build from source (static, no cgo)
@@ -98,11 +98,10 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o chainrisk ./cmd/chainrisk
 ./chainrisk version
 ```
 
-### Container image (local build)
+### Container image (`ghcr.io/chain-risk/chainrisk`)
 
 ```bash
-docker build -t chainrisk:v0.2.0 .
-docker run --rm -i chainrisk:v0.2.0 inspect - < sbom.json
+docker run --rm -i ghcr.io/chain-risk/chainrisk:v0.3.0 inspect - < sbom.json
 ```
 
 ### Verify a signed release archive
@@ -111,7 +110,7 @@ docker run --rm -i chainrisk:v0.2.0 inspect - < sbom.json
 cosign verify-blob \
   --certificate checksums.txt.pem \
   --signature checksums.txt.sig \
-  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v0.2.0" \
+  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v0.3.0" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   checksums.txt
 sha256sum -c checksums.txt --ignore-missing
@@ -238,9 +237,9 @@ chainrisk version
 ## GitHub Action
 
 ```yaml
-- uses: Chain-Risk/chainrisk@v0.2.0
+- uses: Chain-Risk/chainrisk@v0.3.0
   with:
-    version: v0.2.0
+    version: v0.3.0
     command: diff
     file: base.cdx.json
     head-file: head.cdx.json
@@ -280,12 +279,15 @@ Supports Linux, macOS, and Windows (`.zip` archive handling). Outputs: `exit-cod
 
 ---
 
-## Roadmap
+## Roadmap (`v0.3.0` → `v1.0.0`)
 
-- Upgrade `go.mod` when Go 1.26+ is rolled out uniformly across all developer environments.
-- Publish official container image to `ghcr.io/chain-risk/chainrisk` and Homebrew tap formula.
-- Optional SCC-condensed DAG bitset optimization for ultra-large (100k+ node) SBOMs.
-- Expanded corpus tests against real-world `syft`, `trivy`, and `cdxgen` outputs.
+- **`v0.4.0`:** Set-based `diff` impacted-component delta, Homebrew formula template, expanded CycloneDX `services` & SPDX edge cases.
+- **`v0.5.0`:** Offline reachability risk scoring (`blast --score` with depth decay, link type, vuln severity, OpenVEX).
+- **`v0.6.0`:** 50k–100k node memory/parse profiling and 85%+ coverage across `internal/safeout` and `internal/sbom`.
+- **`v0.7.0`:** `policy check` / explain mode, SARIF schema validation tests, and `os.Root`/symlink race tests.
+- **`v0.8.0`:** Packaging & ecosystem polish (GHCR verification, Homebrew tap automation, Cosign release verify script).
+- **`v0.9.0`:** Release candidate (Linux/macOS/Windows CI matrix, live `syft`/`trivy` smoke tests, JSON `v1` freeze).
+- **`v1.0.0`:** Production GA release.
 
 ---
 

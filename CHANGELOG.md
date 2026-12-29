@@ -2,6 +2,18 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v0.3.0 (2026-12-29)
+
+### Added
+- **SCC-condensed DAG bitset reachability** (`internal/graph/reachability.go`) computing exact `(direct, transitive, total)` downstream impact for every node in bounded `~128 B * numSCCs` memory via 1024-bit horizontal passes — wired automatically into `chokepoints` and `diff` when no `--max-depth` / tight `--max-nodes` bound is set.
+- **Real-world SBOM corpus fixtures** (`testdata/realworld/syft-spdx-2.3.json`, `testdata/realworld/trivy-cdx-1.5.json`) exercising `CONTAINS`, `DYNAMIC_LINK`, `DEPENDENCY_OF`, `NOASSERTION`, `DocumentRef-*`, Maven `group`, npm `@scope/`, nested `components[]`, `optional`/`excluded` scopes, and `metadata.component` roots.
+- **GHCR container publishing workflow** (`.github/workflows/docker.yml`, SHA-pinned) publishing `ghcr.io/chain-risk/chainrisk` on `v*` tags.
+- `BenchmarkDiamondChokepoints` and multi-chunk SCC-DAG differential equivalence tests (`internal/graph/reachability_test.go`).
+
+### Fixed
+- **OpenVEX suppression scoping bug** in `internal/vuln/vuln.go`: empty package names no longer suppress unrelated findings, and versioned OpenVEX `not_affected`/`fixed` statements (`pkg:npm/foo@1.0.0`) no longer suppress different vulnerable versions (`pkg:npm/foo@2.0.0`) installed side by side.
+- Expanded test coverage for `internal/vuln` and `internal/policy`.
+
 ## v0.2.0 (2026-12-29)
 
 ### Added

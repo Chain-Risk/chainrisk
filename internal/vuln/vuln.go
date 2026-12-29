@@ -149,13 +149,22 @@ func Correlate(rep *Report, findings []Finding, g *graph.Graph) {
 		rep.ByPackageID = make(map[string]PackageSummary)
 	}
 
-	suppressedIDs := make(map[string]struct{})
+	suppressedExactPURL := make(map[string]struct{})
+	suppressedBasePURL := make(map[string]struct{})
+	suppressedPkg := make(map[string]struct{})
 	for _, f := range findings {
-		if f.Status == "not_affected" || f.Status == "fixed" {
-			if f.PURL != "" {
-				suppressedIDs[f.ID+"|"+graph.StripPURLVersion(f.PURL)] = struct{}{}
+		if f.Status != "not_affected" && f.Status != "fixed" {
+			continue
+		}
+		if f.PURL != "" {
+			if hasPURLVersion(f.PURL) {
+				suppressedExactPURL[f.ID+"|"+stripPURLQualifiers(f.PURL)] = struct{}{}
+			} else {
+				suppressedBasePURL[f.ID+"|"+graph.StripPURLVersion(f.PURL)] = struct{}{}
 			}
-			suppressedIDs[f.ID+"|"+strings.ToLower(f.Package)] = struct{}{}
+		}
+		if pkg := strings.ToLower(strings.TrimSpace(f.Package)); pkg != "" {
+			suppressedPkg[f.ID+"|"+pkg+"@"+f.Version] = struct{}{}
 		}
 	}
 
@@ -183,14 +192,20 @@ func Correlate(rep *Report, findings []Finding, g *graph.Graph) {
 			continue
 		}
 		if f.PURL != "" {
-			if _, sup := suppressedIDs[f.ID+"|"+graph.StripPURLVersion(f.PURL)]; sup {
+			if _, sup := suppressedExactPURL[f.ID+"|"+stripPURLQualifiers(f.PURL)]; sup {
+				rep.SuppressedByVEX++
+				continue
+			}
+			if _, sup := suppressedBasePURL[f.ID+"|"+graph.StripPURLVersion(f.PURL)]; sup {
 				rep.SuppressedByVEX++
 				continue
 			}
 		}
-		if _, sup := suppressedIDs[f.ID+"|"+strings.ToLower(f.Package)]; sup {
-			rep.SuppressedByVEX++
-			continue
+		if pkg := strings.ToLower(strings.TrimSpace(f.Package)); pkg != "" {
+			if _, sup := suppressedPkg[f.ID+"|"+pkg+"@"+f.Version]; sup {
+				rep.SuppressedByVEX++
+				continue
+			}
 		}
 
 		var targets []string
@@ -247,6 +262,26 @@ func severityRank(s string) int {
 	default:
 		return 0
 	}
+}
+
+func stripPURLQualifiers(purl string) string {
+	s := purl
+	if i := strings.IndexByte(s, '#'); i >= 0 {
+		s = s[:i]
+	}
+	if i := strings.IndexByte(s, '?'); i >= 0 {
+		s = s[:i]
+	}
+	return s
+}
+
+func hasPURLVersion(purl string) bool {
+	s := stripPURLQualifiers(purl)
+	at := strings.LastIndexByte(s, '@')
+	if at <= 0 {
+		return false
+	}
+	return at > strings.LastIndexByte(s, '/')
 }
 
 func parseTrivy(data []byte) ([]Finding, error) {

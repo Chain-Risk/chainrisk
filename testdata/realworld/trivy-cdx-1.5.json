@@ -1,0 +1,56 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "metadata": {
+    "component": {
+      "bom-ref": "svc-payments",
+      "group": "com.example",
+      "name": "payments",
+      "version": "2.3.0",
+      "purl": "pkg:maven/com.example/payments@2.3.0"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "log4j-api",
+      "group": "org.apache.logging.log4j",
+      "name": "log4j-api",
+      "version": "2.23.1",
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-api@2.23.1"
+    },
+    {
+      "bom-ref": "log4j-core",
+      "group": "org.apache.logging.log4j",
+      "name": "log4j-core",
+      "version": "2.23.1",
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.23.1",
+      "components": [
+        {
+          "bom-ref": "jackson-opt",
+          "group": "com.fasterxml.jackson.core",
+          "name": "jackson-databind",
+          "version": "2.17.0",
+          "scope": "optional",
+          "purl": "pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.17.0"
+        }
+      ]
+    },
+    {
+      "bom-ref": "babel-core",
+      "group": "@babel",
+      "name": "core",
+      "version": "7.24.5",
+      "purl": "pkg:npm/%40babel/core@7.24.5"
+    },
+    {
+      "bom-ref": "unused-pkg",
+      "name": "unused",
+      "version": "0.1.0",
+      "scope": "excluded"
+    }
+  ],
+  "dependencies": [
+    {"ref": "svc-payments", "dependsOn": ["log4j-core", "babel-core", "unused-pkg"]},
+    {"ref": "log4j-core", "dependsOn": ["log4j-api", "jackson-opt"]}
+  ]
+}
