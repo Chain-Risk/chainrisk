@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
 
       - name: Run analysis
-        uses: ossf/scorecard-action@v2.4.1 # pin via pinact
+        uses: ossf/scorecard-action@v2.6.0 # pin via pinact
         with:
           results_file: results.sarif
           results_format: sarif
