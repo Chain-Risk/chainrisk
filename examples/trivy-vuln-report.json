@@ -1,0 +1,18 @@
+{
+  "Results": [
+    {
+      "Target": "package-lock.json",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2021-23337",
+          "PkgName": "lodash",
+          "InstalledVersion": "4.17.20",
+          "Severity": "HIGH",
+          "PkgIdentifier": {
+            "PURL": "pkg:npm/lodash@4.17.20"
+          }
+        }
+      ]
+    }
+  ]
+}

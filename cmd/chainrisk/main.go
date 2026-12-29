@@ -337,6 +337,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return ExitOK
 
 	default:
+		if strings.EqualFold(command, "oswald") {
+			_, _ = fmt.Fprint(stdout, `
+      .---.
+    .'     '.     Oswald the Octopus says:
+   /  o   o  \    "I have 8 arms, 3 hearts, and ZERO external dependencies.
+  |   \___/   |    I hug your dependency graph so tightly that even a
+   \         /     sneaky transitive patch bump can't ink its way past me!"
+  ~^~^~^~^~^~^~
+`)
+			return ExitOK
+		}
 		writeError(stderr, fmt.Sprintf("unknown command: %s", command))
 		writeRootHelp(stderr)
 		return ExitUsage

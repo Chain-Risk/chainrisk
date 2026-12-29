@@ -95,17 +95,19 @@ func (g *Graph) Chokepoints(ctx context.Context, top int, opts BlastOptions) ([]
 
 // DiffEntry describes one package difference between base and head graphs.
 type DiffEntry struct {
-	Key         string `json:"key"`
-	SPDXID      string `json:"spdxId"`
-	Name        string `json:"name"`
-	OldVersion  string `json:"oldVersion,omitempty"`
-	NewVersion  string `json:"newVersion,omitempty"`
-	Version     string `json:"version,omitempty"`
-	PURL        string `json:"purl,omitempty"`
-	OldImpact   int    `json:"oldImpact"`
-	NewImpact   int    `json:"newImpact"`
-	DeltaImpact int    `json:"deltaImpact"`
-	Change      string `json:"change"` // "added", "removed", "changed"
+	Key              string   `json:"key"`
+	SPDXID           string   `json:"spdxId"`
+	Name             string   `json:"name"`
+	OldVersion       string   `json:"oldVersion,omitempty"`
+	NewVersion       string   `json:"newVersion,omitempty"`
+	Version          string   `json:"version,omitempty"`
+	PURL             string   `json:"purl,omitempty"`
+	OldImpact        int      `json:"oldImpact"`
+	NewImpact        int      `json:"newImpact"`
+	DeltaImpact      int      `json:"deltaImpact"`
+	NewlyImpacted    []string `json:"newlyImpacted,omitempty"`
+	NoLongerImpacted []string `json:"noLongerImpacted,omitempty"`
+	Change           string   `json:"change"` // "added", "removed", "changed"
 }
 
 // DiffResult summarizes package and downstream-impact differences between two graphs.
@@ -121,6 +123,8 @@ type DiffResult struct {
 	NewHighImpact []DiffEntry      `json:"newHighImpact"`
 	Warnings      []string         `json:"warnings,omitempty"`
 }
+
+const maxSetDiffNodes = 5000
 
 // DiffGraphs compares downstream impact between base and head graphs.
 // Packages are matched by versionless PURL, then group/name (or name), then SPDXID,
@@ -155,6 +159,8 @@ func DiffGraphs(ctx context.Context, base, head *Graph, opts BlastOptions, highI
 	if base.Diagnostics.Format != "" && head.Diagnostics.Format != "" && base.Diagnostics.Format != head.Diagnostics.Format {
 		res.Warnings = append(res.Warnings, "cross-format diff: comparing "+string(base.Diagnostics.Format)+" against "+string(head.Diagnostics.Format))
 	}
+
+	computeSetDelta := len(base.Packages) <= maxSetDiffNodes && len(head.Packages) <= maxSetDiffNodes
 
 	seenKeys := make(map[string]struct{}, len(baseStats)+len(headStats))
 	for k := range baseStats {
@@ -204,28 +210,79 @@ func DiffGraphs(ctx context.Context, base, head *Graph, opts BlastOptions, highI
 				DeltaImpact: -b.TotalDownstream,
 				Change:      "removed",
 			})
-		case b.TotalDownstream != h.TotalDownstream || b.Version != h.Version:
-			entry := DiffEntry{
-				Key:         k,
-				SPDXID:      h.SPDXID,
-				Name:        h.Name,
-				OldVersion:  b.Version,
-				NewVersion:  h.Version,
-				Version:     h.Version,
-				PURL:        h.PURL,
-				OldImpact:   b.TotalDownstream,
-				NewImpact:   h.TotalDownstream,
-				DeltaImpact: h.TotalDownstream - b.TotalDownstream,
-				Change:      "changed",
+		default:
+			var newly, removed []string
+			if computeSetDelta {
+				newly, removed = diffDownstreamSets(base, b.SPDXID, head, h.SPDXID, opts.MaxDepth)
 			}
-			res.Changed = append(res.Changed, entry)
-			if highImpactThreshold > 0 && entry.NewImpact > entry.OldImpact && entry.NewImpact >= highImpactThreshold {
-				res.NewHighImpact = append(res.NewHighImpact, entry)
+			if b.TotalDownstream != h.TotalDownstream || b.Version != h.Version || len(newly) > 0 || len(removed) > 0 {
+				entry := DiffEntry{
+					Key:              k,
+					SPDXID:           h.SPDXID,
+					Name:             h.Name,
+					OldVersion:       b.Version,
+					NewVersion:       h.Version,
+					Version:          h.Version,
+					PURL:             h.PURL,
+					OldImpact:        b.TotalDownstream,
+					NewImpact:        h.TotalDownstream,
+					DeltaImpact:      h.TotalDownstream - b.TotalDownstream,
+					NewlyImpacted:    newly,
+					NoLongerImpacted: removed,
+					Change:           "changed",
+				}
+				res.Changed = append(res.Changed, entry)
+				if highImpactThreshold > 0 && entry.NewImpact > entry.OldImpact && entry.NewImpact >= highImpactThreshold {
+					res.NewHighImpact = append(res.NewHighImpact, entry)
+				}
 			}
 		}
 	}
 
 	return res, nil
+}
+
+func diffDownstreamSets(base *Graph, baseID string, head *Graph, headID string, maxDepth int) (newly, noLonger []string) {
+	bSet := downstreamCanonicalSet(base, baseID, maxDepth)
+	hSet := downstreamCanonicalSet(head, headID, maxDepth)
+	for k := range hSet {
+		if _, ok := bSet[k]; !ok {
+			newly = append(newly, k)
+		}
+	}
+	for k := range bSet {
+		if _, ok := hSet[k]; !ok {
+			noLonger = append(noLonger, k)
+		}
+	}
+	sort.Strings(newly)
+	sort.Strings(noLonger)
+	return newly, noLonger
+}
+
+func downstreamCanonicalSet(g *Graph, targetID string, maxDepth int) map[string]struct{} {
+	type qItem struct {
+		id    string
+		depth int
+	}
+	visited := map[string]struct{}{targetID: {}}
+	out := make(map[string]struct{})
+	queue := []qItem{{id: targetID, depth: 0}}
+	for head := 0; head < len(queue); head++ {
+		cur := queue[head]
+		if maxDepth > 0 && cur.depth >= maxDepth {
+			continue
+		}
+		for _, next := range g.Reverse[cur.id] {
+			if _, seen := visited[next]; seen {
+				continue
+			}
+			visited[next] = struct{}{}
+			out[CanonicalPackageKey(g.Packages[next])] = struct{}{}
+			queue = append(queue, qItem{id: next, depth: cur.depth + 1})
+		}
+	}
+	return out
 }
 
 func computeImpactMap(ctx context.Context, g *Graph, opts BlastOptions) (map[string]Chokepoint, error) {

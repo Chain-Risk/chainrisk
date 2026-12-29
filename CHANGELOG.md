@@ -2,6 +2,20 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v0.4.0 (2026-12-29)
+
+### Added
+- **Set-based `diff` impacted-component delta** (`internal/graph/analysis.go`): tracks exact `newlyImpacted` and `noLongerImpacted` canonical downstream component keys (catching swapped dependents even when total counts remain unchanged) in JSON, text, and Markdown outputs.
+- **CycloneDX `services[]` parsing** (`internal/sbom/cyclonedx.go`) into the unified `Document` IR with synthetic ID warnings and duplicate `bom-ref` protection.
+- **SPDX `DEV_TOOL_OF` relationship support** under `--scope=dev` and `--scope=all` (`internal/graph/builder.go`).
+- **Homebrew formula template** at [`packaging/homebrew/chainrisk.rb.tmpl`](packaging/homebrew/chainrisk.rb.tmpl).
+- **Runnable examples suite** under [`examples/`](examples/) (`base.cdx.json`, `head.cdx.json`, `.chainrisk.json`, `trivy-vuln-report.json`, `openvex.json`, `github-workflow.yml`).
+- **Dedicated docs hub:** [`docs/USAGE.md`](docs/USAGE.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/EXAMPLES.md`](docs/EXAMPLES.md), and mascot illustration (`docs/assets/oswald.jpg`).
+
+### Changed
+- Rewrote `README.md` into a friendly, visual home guide featuring Oswald the Octopus and direct links to technical docs.
+- Updated `CONTRIBUTING.md` to reference the new docs and match DCO-only (`git commit -s`) repository rulesets.
+
 ## v0.3.0 (2026-12-29)
 
 ### Added

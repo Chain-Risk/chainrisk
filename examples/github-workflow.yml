@@ -1,0 +1,33 @@
+name: ChainRisk SBOM Check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  sbom-blast-radius:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run ChainRisk diff and emit SARIF
+        uses: Chain-Risk/chainrisk@v0.4.0
+        with:
+          version: v0.4.0
+          command: diff
+          file: examples/base.cdx.json
+          head-file: examples/head.cdx.json
+          format: sarif
+          sarif-output: chainrisk.sarif
+          policy: examples/.chainrisk.json
+          fail-on-new-high-impact: "4"
+          verify-cosign: "true"
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: chainrisk.sarif

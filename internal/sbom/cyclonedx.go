@@ -74,6 +74,10 @@ func parseCycloneDXBytes(data []byte, opts ParseOptions) (*Document, error) {
 			if _, err := p.readComponents(dec, 2); err != nil {
 				return nil, err
 			}
+		case "services":
+			if err := p.readServices(dec, 2); err != nil {
+				return nil, err
+			}
 		case "dependencies":
 			if err := p.readDependencies(dec, 2); err != nil {
 				return nil, err
@@ -184,6 +188,90 @@ func (p *cdxParser) readComponents(dec *json.Decoder, depth int) ([]string, erro
 		}
 	}
 	return ids, expectDelim(dec, ']')
+}
+
+// readServices parses top-level CycloneDX services[] entries as nodes in the
+// unified Document IR so service dependencies participate in graph analysis.
+func (p *cdxParser) readServices(dec *json.Decoder, depth int) error {
+	if depth > p.opts.MaxDepth {
+		return limitError("JSON nesting depth exceeds max %d", p.opts.MaxDepth)
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if tok == nil {
+		return nil
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '[' {
+		return errors.New("CycloneDX 'services' must be an array")
+	}
+	for dec.More() {
+		if err := expectDelim(dec, '{'); err != nil {
+			return err
+		}
+		if len(p.doc.Packages) >= p.opts.MaxPackages {
+			return limitError("package count exceeds max %d", p.opts.MaxPackages)
+		}
+		var bomRef, group, name, version string
+		seen := make(map[string]struct{})
+		for dec.More() {
+			key, err := nextObjectKey(dec, seen)
+			if err != nil {
+				return err
+			}
+			switch key {
+			case "bom-ref":
+				s, err := readString(dec, p.opts.MaxIdentityStringLen, "bom-ref")
+				if err != nil {
+					return err
+				}
+				bomRef = s
+			case "group":
+				s, err := readString(dec, p.opts.MaxIdentityStringLen, "group")
+				if err != nil {
+					return err
+				}
+				group = s
+			case "name":
+				s, err := readString(dec, p.opts.MaxIdentityStringLen, "name")
+				if err != nil {
+					return err
+				}
+				name = s
+			case "version":
+				s, err := readString(dec, p.opts.MaxIdentityStringLen, "version")
+				if err != nil {
+					return err
+				}
+				version = s
+			default:
+				if err := skipValue(dec, p.opts, depth+2); err != nil {
+					return err
+				}
+			}
+		}
+		if err := expectDelim(dec, '}'); err != nil {
+			return err
+		}
+		if bomRef == "" {
+			p.genSeq++
+			bomRef = fmt.Sprintf("cdx-svc-%06d", p.genSeq)
+			p.doc.Warnings = append(p.doc.Warnings,
+				fmt.Sprintf("CycloneDX service %q missing bom-ref; assigned synthetic ID %s", name, bomRef))
+		}
+		if _, dup := p.seenBomRef[bomRef]; dup {
+			return fmt.Errorf("duplicate CycloneDX bom-ref %q", bomRef)
+		}
+		p.seenBomRef[bomRef] = struct{}{}
+		p.doc.Packages = append(p.doc.Packages, Package{
+			SPDXID:      bomRef,
+			Group:       group,
+			Name:        name,
+			VersionInfo: version,
+		})
+	}
+	return expectDelim(dec, ']')
 }
 
 // readComponentObject parses one CycloneDX component (and recursively its nested
