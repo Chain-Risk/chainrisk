@@ -281,6 +281,8 @@ func normalizeSPDX3RelType(raw string) string {
 		return "RUNTIME_DEPENDENCY_OF"
 	case "devdependencyof", "dev_dependency_of":
 		return "DEV_DEPENDENCY_OF"
+	case "devtoolof", "dev_tool_of":
+		return "DEV_TOOL_OF"
 	case "builddependencyof", "build_dependency_of":
 		return "BUILD_DEPENDENCY_OF"
 	case "buildtoolof", "build_tool_of":

@@ -18,10 +18,7 @@ import (
 	"github.com/Chain-Risk/chainrisk/internal/sbom"
 )
 
-type edgeKey struct {
-	from string
-	to   string
-}
+type edgeKey = EdgeKey
 
 // BuildGraph constructs a deterministic dependency graph keyed by package ID
 // from the format-agnostic SBOM Document IR.
@@ -39,9 +36,9 @@ func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 		Packages:  make(map[string]sbom.Package, len(s.Packages)),
 		Adjacency: make(map[string][]string, len(s.Packages)),
 		Reverse:   make(map[string][]string, len(s.Packages)),
-		PURLIndex: make(map[string][]string),
-		NameIndex: make(map[string][]string),
-		EdgeTypes: make(map[string]string, len(s.Relationships)),
+		PURLIndex: make(map[string][]string, len(s.Packages)),
+		NameIndex: make(map[string][]string, len(s.Packages)),
+		EdgeTypes: make(map[EdgeKey]string, len(s.Relationships)),
 		Diagnostics: GraphDiagnostics{
 			Format:         s.Format,
 			SpecVersion:    s.SpecVersion,
@@ -83,7 +80,7 @@ func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 		g.Diagnostics.PURLCoveragePct = float64(g.Diagnostics.WithPURL) * 100 / float64(g.Diagnostics.PackageCount)
 	}
 
-	seenEdges := make(map[edgeKey]struct{})
+	seenEdges := make(map[EdgeKey]struct{}, len(s.Relationships))
 	edgeCount := 0
 
 	for _, rel := range s.Relationships {
@@ -111,7 +108,7 @@ func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 			continue
 		}
 
-		ek := edgeKey{from: from, to: to}
+		ek := edgeKey{From: from, To: to}
 		if _, dup := seenEdges[ek]; dup {
 			g.Diagnostics.DuplicateEdges++
 			continue
@@ -124,7 +121,7 @@ func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 
 		g.Adjacency[from] = append(g.Adjacency[from], to)
 		g.Reverse[to] = append(g.Reverse[to], from)
-		g.EdgeTypes[from+"\x00"+to] = rel.RelationshipType
+		g.EdgeTypes[ek] = rel.RelationshipType
 		g.Diagnostics.IncludedByType[rel.RelationshipType]++
 		if isLink {
 			g.Diagnostics.LinkEdges++
