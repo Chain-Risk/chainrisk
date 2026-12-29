@@ -174,6 +174,8 @@ func ParseDocumentBytes(data []byte, opts ParseOptions) (*Document, error) {
 	switch format {
 	case InputFormatCycloneDX:
 		return parseCycloneDXBytes(data, opts)
+	case InputFormatSPDX3:
+		return parseSPDX3Bytes(data, opts)
 	case InputFormatSPDX:
 		spdxDoc, err := ParseSBOMBytes(data, opts)
 		if err != nil {
@@ -198,6 +200,7 @@ func detectJSONFormat(data []byte, opts ParseOptions) (InputFormat, error) {
 
 	seen := make(map[string]struct{})
 	hasSPDX := false
+	hasGraph := false
 	for dec.More() {
 		key, err := nextObjectKey(dec, seen)
 		if err != nil {
@@ -213,6 +216,11 @@ func detectJSONFormat(data []byte, opts ParseOptions) (InputFormat, error) {
 				return InputFormatCycloneDX, nil
 			}
 			return "", fmt.Errorf("unsupported bomFormat %q (expected CycloneDX)", s)
+		case "@graph":
+			hasGraph = true
+			if err := skipValue(dec, opts, 2); err != nil {
+				return "", err
+			}
 		case "spdxVersion", "packages":
 			hasSPDX = true
 			if err := skipValue(dec, opts, 2); err != nil {
@@ -224,10 +232,13 @@ func detectJSONFormat(data []byte, opts ParseOptions) (InputFormat, error) {
 			}
 		}
 	}
+	if hasGraph {
+		return InputFormatSPDX3, nil
+	}
 	if hasSPDX {
 		return InputFormatSPDX, nil
 	}
-	return "", errors.New("unrecognized SBOM JSON format (expected SPDX 2.3 or CycloneDX 1.5-1.7 JSON)")
+	return "", errors.New("unrecognized SBOM JSON format (expected SPDX 2.3, SPDX 3.0 JSON-LD, or CycloneDX 1.4-1.7 JSON)")
 }
 
 // ParseSBOMFile opens file safely (optional root confinement and no-follow),

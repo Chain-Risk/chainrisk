@@ -86,7 +86,7 @@ func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 	edgeCount := 0
 
 	for _, rel := range s.Relationships {
-		from, to, included, isLink := mapRelationship(rel, opts.Scope)
+		from, to, included, isLink := mapRelationship(rel, opts.Scope, opts.IncludeContains)
 		if !included {
 			g.Diagnostics.SkippedByType[rel.RelationshipType]++
 			continue
@@ -141,10 +141,27 @@ func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 		sort.Strings(g.NameIndex[n])
 	}
 
-	// Root packages have no incoming dependents (Reverse len == 0).
-	for _, id := range g.SortedIDs() {
-		if len(g.Reverse[id]) == 0 {
-			g.Diagnostics.RootIDs = append(g.Diagnostics.RootIDs, id)
+	// Prefer declared roots from the SBOM (e.g. CycloneDX metadata.component or
+	// SPDX 3.0 rootElement); fall back to zero-in-degree nodes when none declared.
+	seenRoot := make(map[string]struct{}, len(s.RootIDs))
+	for _, id := range s.RootIDs {
+		if _, ok := g.Packages[id]; !ok {
+			continue
+		}
+		if _, dup := seenRoot[id]; dup {
+			continue
+		}
+		seenRoot[id] = struct{}{}
+		g.Diagnostics.DeclaredRootIDs = append(g.Diagnostics.DeclaredRootIDs, id)
+	}
+	sort.Strings(g.Diagnostics.DeclaredRootIDs)
+	if len(g.Diagnostics.DeclaredRootIDs) > 0 {
+		g.Diagnostics.RootIDs = append([]string(nil), g.Diagnostics.DeclaredRootIDs...)
+	} else {
+		for _, id := range g.SortedIDs() {
+			if len(g.Reverse[id]) == 0 {
+				g.Diagnostics.RootIDs = append(g.Diagnostics.RootIDs, id)
+			}
 		}
 	}
 
@@ -181,8 +198,8 @@ func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 }
 
 // mapRelationship converts an SPDX relationship into (dependent -> dependency)
-// direction according to scope.
-func mapRelationship(rel sbom.Relationship, scope Scope) (from, to string, included, isLink bool) {
+// direction according to scope and includeContains.
+func mapRelationship(rel sbom.Relationship, scope Scope, includeContains bool) (from, to string, included, isLink bool) {
 	a, b := rel.SpdxElementID, rel.RelatedSpdxElement
 	switch rel.RelationshipType {
 	case "DEPENDS_ON":
@@ -192,6 +209,11 @@ func mapRelationship(rel sbom.Relationship, scope Scope) (from, to string, inclu
 		return b, a, true, false
 	case "STATIC_LINK", "DYNAMIC_LINK":
 		return a, b, true, true
+	case "CONTAINS":
+		if includeContains {
+			return a, b, true, false
+		}
+		return "", "", false, false
 	case "DEV_DEPENDENCY_OF":
 		if scope == ScopeDev || scope == ScopeAll {
 			return a, b, true, false

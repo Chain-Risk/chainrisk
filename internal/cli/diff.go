@@ -30,6 +30,10 @@ type diffJSON struct {
 // RunDiff compares downstream blast radius between baseFile and headFile
 // ("-" is allowed on at most one side).
 func RunDiff(baseFile, headFile string, stdin io.Reader, stdout, stderr io.Writer, opts Options) error {
+	waivers, err := applyPolicy(&opts, stderr)
+	if err != nil {
+		return err
+	}
 	fmtType, err := opts.formatType()
 	if err != nil {
 		return wrapSanitizedErr(err)
@@ -68,6 +72,20 @@ func RunDiff(baseFile, headFile string, stdin io.Reader, stdout, stderr io.Write
 		return wrapSanitizedErr(err)
 	}
 
+	if len(waivers) > 0 && len(res.NewHighImpact) > 0 {
+		filtered := res.NewHighImpact[:0]
+		for _, e := range res.NewHighImpact {
+			if _, waived := waivers[e.Key]; waived {
+				continue
+			}
+			if _, waived := waivers[e.SPDXID]; waived {
+				continue
+			}
+			filtered = append(filtered, e)
+		}
+		res.NewHighImpact = filtered
+	}
+
 	writeWarnings(stderr, res.Warnings, opts.Quiet)
 
 	policyFailed := opts.HasFailOnNewHighImpact && len(res.NewHighImpact) > 0
@@ -85,6 +103,10 @@ func RunDiff(baseFile, headFile string, stdin io.Reader, stdout, stderr io.Write
 		out, err = format.DiffSARIF(opts.ToolVersion, headFile, res)
 	case format.FormatMermaid:
 		out = []byte(format.DiffMermaid(res, opts.MaxDiagramNodes))
+	case format.FormatMarkdown:
+		out = []byte(format.DiffMarkdown(res, policyFailed))
+	case format.FormatDOT:
+		out = []byte(format.GraphDOT(headGraph, opts.MaxDiagramNodes))
 	default:
 		var buf bytes.Buffer
 		WriteHeader(&buf, "SBOM DIFF", "🔀", opts)
@@ -104,9 +126,16 @@ func RunDiff(baseFile, headFile string, stdin io.Reader, stdout, stderr io.Write
 			}
 		}
 		if len(res.Changed) > 0 {
-			_, _ = fmt.Fprintln(&buf, "\nChanged Impact:")
+			_, _ = fmt.Fprintln(&buf, "\nChanged:")
 			for _, e := range res.Changed {
-				_, _ = fmt.Fprintf(&buf, "  ~ %s (%d → %d, delta %+d)\n", sanitize.Terminal(e.Key), e.OldImpact, e.NewImpact, e.DeltaImpact)
+				if e.OldVersion != e.NewVersion {
+					_, _ = fmt.Fprintf(&buf, "  ~ %s (%s → %s, impact: %d → %d, delta %+d)\n",
+						sanitize.Terminal(e.Key), sanitize.Terminal(e.OldVersion), sanitize.Terminal(e.NewVersion),
+						e.OldImpact, e.NewImpact, e.DeltaImpact)
+				} else {
+					_, _ = fmt.Fprintf(&buf, "  ~ %s (%d → %d, delta %+d)\n",
+						sanitize.Terminal(e.Key), e.OldImpact, e.NewImpact, e.DeltaImpact)
+				}
 			}
 		}
 		out = buf.Bytes()

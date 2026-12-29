@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 
 	"github.com/Chain-Risk/chainrisk/internal/sbom"
 )
@@ -38,22 +39,27 @@ func (g *Graph) Chokepoints(ctx context.Context, top int, opts BlastOptions) ([]
 	ids := g.SortedIDs()
 	out := make([]Chokepoint, 0, len(ids))
 	for _, id := range ids {
-		res, err := g.BlastRadius(ctx, id, opts)
+		direct, transitive, total, err := g.DownstreamCounts(ctx, id, opts)
 		if err != nil {
 			return nil, err
 		}
+		pkg := g.Packages[id]
 		var purl string
-		if purls := res.Target.PURLs(); len(purls) > 0 {
+		if purls := pkg.PURLs(); len(purls) > 0 {
 			purl = purls[0]
+		}
+		name := pkg.Name
+		if pkg.Group != "" {
+			name = pkg.Group + "/" + name
 		}
 		out = append(out, Chokepoint{
 			SPDXID:          id,
-			Name:            res.Target.Name,
-			Version:         res.Target.VersionInfo,
+			Name:            name,
+			Version:         pkg.VersionInfo,
 			PURL:            purl,
-			DirectCount:     res.DirectCount,
-			TransitiveCount: res.TransitiveCount,
-			TotalDownstream: res.TotalDownstream,
+			DirectCount:     direct,
+			TransitiveCount: transitive,
+			TotalDownstream: total,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -76,6 +82,8 @@ type DiffEntry struct {
 	Key         string `json:"key"`
 	SPDXID      string `json:"spdxId"`
 	Name        string `json:"name"`
+	OldVersion  string `json:"oldVersion,omitempty"`
+	NewVersion  string `json:"newVersion,omitempty"`
 	Version     string `json:"version,omitempty"`
 	PURL        string `json:"purl,omitempty"`
 	OldImpact   int    `json:"oldImpact"`
@@ -99,7 +107,8 @@ type DiffResult struct {
 }
 
 // DiffGraphs compares downstream impact between base and head graphs.
-// Packages are matched by first PURL, then name@version, then SPDXID.
+// Packages are matched by versionless PURL, then group/name (or name), then SPDXID,
+// so routine version bumps are reported as "changed" rather than removed+added.
 // When highImpactThreshold > 0, newly added or increased-impact packages with
 // NewImpact >= highImpactThreshold are listed in NewHighImpact.
 func DiffGraphs(ctx context.Context, base, head *Graph, opts BlastOptions, highImpactThreshold int) (*DiffResult, error) {
@@ -154,6 +163,7 @@ func DiffGraphs(ctx context.Context, base, head *Graph, opts BlastOptions, highI
 				Key:         k,
 				SPDXID:      h.SPDXID,
 				Name:        h.Name,
+				NewVersion:  h.Version,
 				Version:     h.Version,
 				PURL:        h.PURL,
 				OldImpact:   0,
@@ -170,6 +180,7 @@ func DiffGraphs(ctx context.Context, base, head *Graph, opts BlastOptions, highI
 				Key:         k,
 				SPDXID:      b.SPDXID,
 				Name:        b.Name,
+				OldVersion:  b.Version,
 				Version:     b.Version,
 				PURL:        b.PURL,
 				OldImpact:   b.TotalDownstream,
@@ -177,11 +188,13 @@ func DiffGraphs(ctx context.Context, base, head *Graph, opts BlastOptions, highI
 				DeltaImpact: -b.TotalDownstream,
 				Change:      "removed",
 			})
-		case b.TotalDownstream != h.TotalDownstream:
+		case b.TotalDownstream != h.TotalDownstream || b.Version != h.Version:
 			entry := DiffEntry{
 				Key:         k,
 				SPDXID:      h.SPDXID,
 				Name:        h.Name,
+				OldVersion:  b.Version,
+				NewVersion:  h.Version,
 				Version:     h.Version,
 				PURL:        h.PURL,
 				OldImpact:   b.TotalDownstream,
@@ -207,8 +220,12 @@ func computeImpactMap(ctx context.Context, g *Graph, opts BlastOptions) (map[str
 	m := make(map[string]Chokepoint, len(cps))
 	for _, cp := range cps {
 		pkg := g.Packages[cp.SPDXID]
-		key := stablePackageKey(pkg)
-		// If key collides inside one graph, fall back to SPDXID to avoid overwriting.
+		key := CanonicalPackageKey(pkg)
+		// If key collides inside one graph (e.g. two versions installed side by side),
+		// fall back to PURL/name@version then SPDXID to avoid overwriting.
+		if _, exists := m[key]; exists {
+			key = versionedPackageKey(pkg)
+		}
 		if _, exists := m[key]; exists {
 			key = cp.SPDXID
 		}
@@ -217,7 +234,22 @@ func computeImpactMap(ctx context.Context, g *Graph, opts BlastOptions) (map[str
 	return m, nil
 }
 
-func stablePackageKey(pkg sbom.Package) string {
+// CanonicalPackageKey returns a versionless stable identity for matching a
+// package across SBOM revisions (e.g., policy waivers and diff correlation).
+func CanonicalPackageKey(pkg sbom.Package) string {
+	if purls := pkg.PURLs(); len(purls) > 0 {
+		return StripPURLVersion(purls[0])
+	}
+	if pkg.Group != "" && pkg.Name != "" {
+		return pkg.Group + "/" + pkg.Name
+	}
+	if pkg.Name != "" {
+		return pkg.Name
+	}
+	return pkg.SPDXID
+}
+
+func versionedPackageKey(pkg sbom.Package) string {
 	if purls := pkg.PURLs(); len(purls) > 0 {
 		return purls[0]
 	}
@@ -225,4 +257,23 @@ func stablePackageKey(pkg sbom.Package) string {
 		return pkg.Name + "@" + pkg.VersionInfo
 	}
 	return pkg.SPDXID
+}
+
+// StripPURLVersion removes @version, ?qualifiers, and #subpath from a PURL so
+// patch/minor bumps keep the same canonical package key.
+func StripPURLVersion(purl string) string {
+	s := purl
+	if i := strings.IndexByte(s, '#'); i >= 0 {
+		s = s[:i]
+	}
+	if i := strings.IndexByte(s, '?'); i >= 0 {
+		s = s[:i]
+	}
+	if at := strings.LastIndexByte(s, '@'); at > 0 {
+		// Ensure '@' is not part of the npm scope after the first slash (e.g. pkg:npm/@babel/core).
+		if slash := strings.LastIndexByte(s, '/'); at > slash {
+			s = s[:at]
+		}
+	}
+	return s
 }

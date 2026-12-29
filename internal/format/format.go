@@ -23,10 +23,12 @@ const SchemaVersion = "v1"
 type Format string
 
 const (
-	FormatText    Format = "text"
-	FormatJSON    Format = "json"
-	FormatSARIF   Format = "sarif"
-	FormatMermaid Format = "mermaid"
+	FormatText     Format = "text"
+	FormatJSON     Format = "json"
+	FormatSARIF    Format = "sarif"
+	FormatMermaid  Format = "mermaid"
+	FormatMarkdown Format = "markdown"
+	FormatDOT      Format = "dot"
 )
 
 // ParseFormat validates and parses an output format flag value.
@@ -40,8 +42,12 @@ func ParseFormat(s string) (Format, error) {
 		return FormatSARIF, nil
 	case FormatMermaid:
 		return FormatMermaid, nil
+	case FormatMarkdown:
+		return FormatMarkdown, nil
+	case FormatDOT:
+		return FormatDOT, nil
 	default:
-		return "", fmt.Errorf("invalid format %q (allowed: text, json, sarif, mermaid)", s)
+		return "", fmt.Errorf("invalid format %q (allowed: text, json, sarif, mermaid, markdown, dot)", s)
 	}
 }
 

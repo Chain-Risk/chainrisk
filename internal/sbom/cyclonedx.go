@@ -22,12 +22,13 @@ type cdxParser struct {
 	opts       ParseOptions
 	doc        *Document
 	seenBomRef map[string]struct{}
+	compScope  map[string]string
 	genSeq     int
 	hasFormat  bool
 	bomFormat  string
 }
 
-// parseCycloneDXBytes strictly parses CycloneDX 1.5/1.6/1.7 JSON into Document.
+// parseCycloneDXBytes strictly parses CycloneDX 1.4/1.5/1.6/1.7 JSON into Document.
 func parseCycloneDXBytes(data []byte, opts ParseOptions) (*Document, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if err := expectDelim(dec, '{'); err != nil {
@@ -42,6 +43,7 @@ func parseCycloneDXBytes(data []byte, opts ParseOptions) (*Document, error) {
 			Relationships: make([]Relationship, 0),
 		},
 		seenBomRef: make(map[string]struct{}),
+		compScope:  make(map[string]string),
 	}
 
 	seen := make(map[string]struct{})
@@ -69,7 +71,7 @@ func parseCycloneDXBytes(data []byte, opts ParseOptions) (*Document, error) {
 				return nil, err
 			}
 		case "components":
-			if err := p.readComponents(dec, 2); err != nil {
+			if _, err := p.readComponents(dec, 2); err != nil {
 				return nil, err
 			}
 		case "dependencies":
@@ -96,12 +98,25 @@ func parseCycloneDXBytes(data []byte, opts ParseOptions) (*Document, error) {
 		return nil, errors.New("CycloneDX SBOM must specify \"bomFormat\": \"CycloneDX\"")
 	}
 	switch p.doc.SpecVersion {
-	case "1.5", "1.6", "1.7":
+	case "1.4", "1.5", "1.6", "1.7":
 		// Supported CycloneDX spec versions.
 	case "":
 		p.doc.Warnings = append(p.doc.Warnings, "CycloneDX specVersion is missing")
 	default:
-		p.doc.Warnings = append(p.doc.Warnings, fmt.Sprintf("CycloneDX specVersion %q is outside tested range (1.5-1.7)", p.doc.SpecVersion))
+		p.doc.Warnings = append(p.doc.Warnings, fmt.Sprintf("CycloneDX specVersion %q is outside tested range (1.4-1.7)", p.doc.SpecVersion))
+	}
+	// Apply CycloneDX component scopes (optional/excluded) to emitted dependencies.
+	for i := range p.doc.Relationships {
+		rel := &p.doc.Relationships[i]
+		if rel.RelationshipType != "DEPENDS_ON" {
+			continue
+		}
+		switch p.compScope[rel.RelatedSpdxElement] {
+		case "optional":
+			rel.RelationshipType = "OPTIONAL_DEPENDENCY_OF"
+		case "excluded":
+			rel.RelationshipType = "EXCLUDED"
+		}
 	}
 	return p.doc, nil
 }
@@ -144,26 +159,31 @@ func (p *cdxParser) readMetadata(dec *json.Decoder, depth int) error {
 	return expectDelim(dec, '}')
 }
 
-func (p *cdxParser) readComponents(dec *json.Decoder, depth int) error {
+func (p *cdxParser) readComponents(dec *json.Decoder, depth int) ([]string, error) {
 	if depth > p.opts.MaxDepth {
-		return limitError("JSON nesting depth exceeds max %d", p.opts.MaxDepth)
+		return nil, limitError("JSON nesting depth exceeds max %d", p.opts.MaxDepth)
 	}
 	tok, err := dec.Token()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if tok == nil {
-		return nil
+		return nil, nil
 	}
 	if delim, ok := tok.(json.Delim); !ok || delim != '[' {
-		return errors.New("CycloneDX 'components' must be an array")
+		return nil, errors.New("CycloneDX 'components' must be an array")
 	}
+	var ids []string
 	for dec.More() {
-		if _, _, err := p.readComponentObject(dec, depth+1, false); err != nil {
-			return err
+		id, ok, err := p.readComponentObject(dec, depth+1, false)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			ids = append(ids, id)
 		}
 	}
-	return expectDelim(dec, ']')
+	return ids, expectDelim(dec, ']')
 }
 
 // readComponentObject parses one CycloneDX component (and recursively its nested
@@ -188,7 +208,8 @@ func (p *cdxParser) readComponentObject(dec *json.Decoder, depth int, isRoot boo
 		return "", false, limitError("package count exceeds max %d", p.opts.MaxPackages)
 	}
 
-	var bomRef, name, version, purl string
+	var bomRef, group, name, version, purl, scope string
+	var nestedIDs []string
 	// Reserve slot so parent appears before nested children deterministically.
 	idx := len(p.doc.Packages)
 	p.doc.Packages = append(p.doc.Packages, Package{})
@@ -206,6 +227,12 @@ func (p *cdxParser) readComponentObject(dec *json.Decoder, depth int, isRoot boo
 				return "", false, err
 			}
 			bomRef = s
+		case "group":
+			s, err := readString(dec, p.opts.MaxIdentityStringLen, "group")
+			if err != nil {
+				return "", false, err
+			}
+			group = s
 		case "name":
 			s, err := readString(dec, p.opts.MaxIdentityStringLen, "name")
 			if err != nil {
@@ -224,10 +251,18 @@ func (p *cdxParser) readComponentObject(dec *json.Decoder, depth int, isRoot boo
 				return "", false, err
 			}
 			purl = s
-		case "components":
-			if err := p.readComponents(dec, depth+1); err != nil {
+		case "scope":
+			s, err := readString(dec, p.opts.MaxIdentityStringLen, "scope")
+			if err != nil {
 				return "", false, err
 			}
+			scope = s
+		case "components":
+			children, err := p.readComponents(dec, depth+1)
+			if err != nil {
+				return "", false, err
+			}
+			nestedIDs = append(nestedIDs, children...)
 		default:
 			if err := skipValue(dec, p.opts, depth+1); err != nil {
 				return "", false, err
@@ -252,11 +287,27 @@ func (p *cdxParser) readComponentObject(dec *json.Decoder, depth int, isRoot boo
 		return "", false, fmt.Errorf("duplicate CycloneDX bom-ref %q", bomRef)
 	}
 	p.seenBomRef[bomRef] = struct{}{}
+	if scope != "" {
+		p.compScope[bomRef] = scope
+	}
+
+	for _, childID := range nestedIDs {
+		if len(p.doc.Relationships) >= p.opts.MaxRelationships {
+			return "", false, limitError("relationship count exceeds max %d", p.opts.MaxRelationships)
+		}
+		p.doc.Relationships = append(p.doc.Relationships, Relationship{
+			SpdxElementID:      bomRef,
+			RelatedSpdxElement: childID,
+			RelationshipType:   "CONTAINS",
+		})
+	}
 
 	pkg := Package{
 		SPDXID:      bomRef,
+		Group:       group,
 		Name:        name,
 		VersionInfo: version,
+		Scope:       scope,
 	}
 	if purl != "" {
 		pkg.ExternalRefs = []ExternalRef{{

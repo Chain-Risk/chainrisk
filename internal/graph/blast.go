@@ -171,3 +171,66 @@ func buildShortestPath(parent map[string]string, target, node string) []string {
 	}
 	return path
 }
+
+// DownstreamCounts computes direct, transitive, and total downstream counts
+// without allocating parent maps or shortest-path slices (fast path for
+// chokepoints and diff).
+func (g *Graph) DownstreamCounts(ctx context.Context, targetID string, opts BlastOptions) (direct, transitive, total int, err error) {
+	if g == nil {
+		return 0, 0, 0, errors.New("cannot compute blast radius on nil graph")
+	}
+	if _, ok := g.Packages[targetID]; !ok {
+		return 0, 0, 0, &TargetNotFoundError{Target: targetID}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if opts.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
+		defer cancel()
+	}
+	maxNodes := opts.MaxNodes
+	if maxNodes <= 0 {
+		maxNodes = DefaultMaxNodes
+	}
+
+	visited := map[string]struct{}{targetID: {}}
+	type qItem struct {
+		id    string
+		depth int
+	}
+	queue := []qItem{{id: targetID, depth: 0}}
+	head := 0
+
+	for head < len(queue) {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if errors.Is(ctxErr, context.DeadlineExceeded) {
+				return 0, 0, 0, fmt.Errorf("%w: blast radius timed out", ErrLimitExceeded)
+			}
+			return 0, 0, 0, ctxErr
+		}
+		curr := queue[head]
+		head++
+		if opts.MaxDepth > 0 && curr.depth >= opts.MaxDepth {
+			continue
+		}
+		nextDepth := curr.depth + 1
+		for _, next := range g.Reverse[curr.id] {
+			if _, seen := visited[next]; seen {
+				continue
+			}
+			if len(visited) >= maxNodes {
+				return 0, 0, 0, fmt.Errorf("%w: blast radius visited nodes exceeds max %d", ErrLimitExceeded, maxNodes)
+			}
+			visited[next] = struct{}{}
+			if nextDepth == 1 {
+				direct++
+			} else {
+				transitive++
+			}
+			queue = append(queue, qItem{id: next, depth: nextDepth})
+		}
+	}
+	return direct, transitive, direct + transitive, nil
+}

@@ -2,21 +2,26 @@
 
 All notable changes to `chainrisk` are documented here.
 
-## Unreleased
+## v0.2.0 (2026-12-29)
 
 ### Added
-- Strict bounded SPDX 2.3 JSON parser (`--root-dir`, `--no-follow`, `--max-file-size`, stdin `-`, duplicate-key rejection, depth/count/string caps, UTF-8 validation, PURL extraction).
-- CycloneDX 1.5–1.7 JSON parser with unified `Document` IR and `--input-format auto|spdx|cyclonedx` (XML rejected with JSON-only hint).
-- Scoped graph engine (`--scope runtime|dev|build|all`), `SPDXID`/`bom-ref` identity keying, `ResolveTarget` ambiguity/suggestion errors, iterative Tarjan cycle counting, bounded BFS (`--max-depth`, `--timeout`, `--max-nodes`, `--max-edges`), shortest paths, and `--fail-on-impact=<N>` (exit `3`).
-- Output formats `--format text|json|sarif|mermaid`, `--show-paths`, `--quiet`, `--max-diagram-nodes`, and atomic symlink-safe `--output` (`internal/safeout`).
-- `chokepoints`, `diff` (`--fail-on-new-high-impact=<N>`), `inspect` alias, and `version` subcommand with ldflags metadata.
-- Terminal sanitizer (`internal/sanitize`) and `--no-color` / `NO_COLOR` support.
-- Deterministic exit codes `0`–`4`, adversarial fixtures, 3 fuzz targets, `BenchmarkDiamondBlast`.
-- `.golangci.yml` (v2), hardened CI, Scorecard, Dependabot, GoReleaser v2 with Syft SBOMs & keyless Cosign signing, reusable `action.yml`, `SECURITY.md`, `THREAT_MODEL.md`, `CONTRIBUTING.md`.
+- **SPDX 3.0 JSON-LD parser** (`internal/sbom/spdx3.go`, `--input-format spdx3`) with `@graph` support, `externalIdentifier` PURL extraction, and `rootElement` capture.
+- **CycloneDX 1.4–1.7 enhancements:** preserves `group` and `scope` (`optional`/`excluded`), emits `CONTAINS` edges for nested `components[]`, and honors declared `metadata.component` roots via `DeclaredRootIDs`.
+- **Opt-in containment & quality gates:** `--include-contains`, `--fail-on-cycles`, `--fail-on-dangling`, and `--min-purl-coverage=<P>`.
+- **Offline vulnerability & VEX correlation** (`internal/vuln`, `--vuln-report`, `--fail-on-vuln-impact=<N>`) supporting Trivy, Grype, OSV-Scanner, and OpenVEX JSON (suppressing `not_affected`/`fixed`).
+- **Policy config & expiring waivers** (`internal/policy`, `--policy .chainrisk.json`) with strict unknown-field rejection and RFC3339/`YYYY-MM-DD` expiry warnings.
+- **New output formats:** `--format markdown` (PR summary tables) and `--format dot` (escaped Graphviz DOT).
+- **Shell completions:** `chainrisk completion bash|zsh|fish`.
+- **Minimal container build:** `scratch`-based [`Dockerfile`](Dockerfile).
+- **From Phases 1–7:** Strict bounded SPDX 2.3 JSON & CycloneDX JSON parsers, unified `Document` IR, scoped graph engine, `ResolveTarget`, iterative Tarjan SCC, bounded BFS with shortest paths, `chokepoints`, `diff`, `inspect`, `version`, SARIF v2.1.0, Mermaid, `internal/safeout`, `internal/sanitize`, exit codes `0–4`, adversarial fixtures, fuzz targets, GoReleaser v2, Syft SBOMs, keyless Cosign signing, composite `action.yml`, Scorecard, and Dependabot.
 
-### Changed
-- Anchored `/chainrisk` in `.gitignore`, normalized CRLF to LF in `README.md` and `testdata/sample.json`, renamed `internal/cli/utlis.go` to `internal/cli/utils.go`.
-- Bumped `go.mod` from `go 1.22.2` to `go 1.24.3` (matching VM toolchain; upgrade to a newer supported Go release when available).
+### Changed / Fixed
+- **Count-only reachability fast path:** `Graph.DownstreamCounts` removes `parent` and `ShortestPath` allocations from `chokepoints` and `diff`.
+- **Versionless `diff` matching:** `CanonicalPackageKey` strips `@version`, `?qualifiers`, and `#subpath` (preserving npm `@scope/`), preventing routine patch bumps from triggering false `added+removed` / exit `3` policy failures.
+- **SARIF v2.1.0 improvements:** added SHA-256 `partialFingerprints`, `fullDescription`, and `helpUri`; `DiffSARIF` now emits `Added`/`Changed` results when no high-impact breach occurs instead of an empty list.
+- **GitHub Action hardening:** `action.yml` handles Windows `.zip` archives, defaults `verify-cosign` to `"true"`, and exposes `policy`, `vuln-report`, and `include-contains`.
+- **SHA-pinned workflows:** pinned all GitHub Actions in `.github/workflows/*.yml` to exact commit SHAs.
+- Removed stale pre-merge banner from `README.md`.
 
 ## v0.1.0
 - Initial SPDX JSON parser, dependency graph, and blast-radius CLI.

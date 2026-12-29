@@ -48,6 +48,18 @@ inputs:
   verify-cosign:
     description: "Verify checksums.txt keyless Cosign signature ('true' or 'false')"
     required: false
+    default: "true"
+  policy:
+    description: "Optional path to .chainrisk.json policy file"
+    required: false
+    default: ""
+  vuln-report:
+    description: "Optional path to offline Trivy/Grype/OSV/OpenVEX JSON report"
+    required: false
+    default: ""
+  include-contains:
+    description: "Include CONTAINS relationships ('true' or 'false')"
+    required: false
     default: "false"
   repo:
     description: "GitHub owner/repo hosting releases"
@@ -81,7 +93,16 @@ runs:
           *) echo "Unsupported arch: $arch" >&2; exit 1 ;;
         esac
         os="$(uname -s | tr '[:upper:]' '[:lower:]')"
-        archive="chainrisk_${ver}_${os}_${arch}.tar.gz"
+        ext="tar.gz"
+        bin="chainrisk"
+        case "$os" in
+          mingw*|msys*|cygwin*|windows*)
+            os="windows"
+            ext="zip"
+            bin="chainrisk.exe"
+            ;;
+        esac
+        archive="chainrisk_${ver}_${os}_${arch}.${ext}"
         base_url="https://github.com/${CR_REPO}/releases/download/${CR_VERSION}"
         tmpdir="$(mktemp -d)"
         curl -fsSL -o "${tmpdir}/${archive}" "${base_url}/${archive}"
@@ -99,9 +120,13 @@ runs:
         fi
 
         (cd "$tmpdir" && grep " ${archive}$" checksums.txt | sha256sum -c -)
-        tar -xzf "${tmpdir}/${archive}" -C "$tmpdir" chainrisk
-        chmod +x "${tmpdir}/chainrisk"
-        echo "CHAINRISK_BIN=${tmpdir}/chainrisk" >> "$GITHUB_ENV"
+        if [ "$ext" = "zip" ]; then
+          unzip -q "${tmpdir}/${archive}" "$bin" -d "$tmpdir"
+        else
+          tar -xzf "${tmpdir}/${archive}" -C "$tmpdir" "$bin"
+        fi
+        chmod +x "${tmpdir}/${bin}"
+        echo "CHAINRISK_BIN=${tmpdir}/${bin}" >> "$GITHUB_ENV"
 
     - name: Run chainrisk
       id: run
@@ -116,9 +141,15 @@ runs:
         CR_SARIF_OUTPUT: ${{ inputs.sarif-output }}
         CR_FAIL_ON_IMPACT: ${{ inputs.fail-on-impact }}
         CR_FAIL_ON_NEW_HIGH: ${{ inputs.fail-on-new-high-impact }}
+        CR_POLICY: ${{ inputs.policy }}
+        CR_VULN_REPORT: ${{ inputs.vuln-report }}
+        CR_INCLUDE_CONTAINS: ${{ inputs.include-contains }}
       run: |
         set +e
         args=("$CR_CMD" "--scope=${CR_SCOPE}" "--format=${CR_FORMAT}")
+        [ -n "$CR_POLICY" ] && args+=("--policy=${CR_POLICY}")
+        [ -n "$CR_VULN_REPORT" ] && args+=("--vuln-report=${CR_VULN_REPORT}")
+        [ "$CR_INCLUDE_CONTAINS" = "true" ] && args+=("--include-contains")
         if [ -n "$CR_SARIF_OUTPUT" ] && [ "$CR_FORMAT" = "sarif" ]; then
           args+=("--output=${CR_SARIF_OUTPUT}")
         fi

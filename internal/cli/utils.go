@@ -19,9 +19,11 @@ import (
 
 	"github.com/Chain-Risk/chainrisk/internal/format"
 	"github.com/Chain-Risk/chainrisk/internal/graph"
+	"github.com/Chain-Risk/chainrisk/internal/policy"
 	"github.com/Chain-Risk/chainrisk/internal/safeout"
 	"github.com/Chain-Risk/chainrisk/internal/sanitize"
 	"github.com/Chain-Risk/chainrisk/internal/sbom"
+	"github.com/Chain-Risk/chainrisk/internal/vuln"
 )
 
 // ErrPolicyFailed is returned (wrapped) when a policy threshold fails (exit 3).
@@ -34,6 +36,7 @@ type Options struct {
 	NoFollow               bool
 	MaxFileBytes           int64
 	Scope                  string
+	IncludeContains        bool
 	MaxNodes               int
 	MaxEdges               int
 	MaxDepth               int
@@ -49,7 +52,15 @@ type Options struct {
 	Top                    int
 	FailOnNewHighImpact    int
 	HasFailOnNewHighImpact bool
+	FailOnVulnImpact       int
+	HasFailOnVulnImpact    bool
+	FailOnCycles           bool
+	FailOnDangling         bool
+	MinPURLCoverage        float64
+	HasMinPURLCoverage     bool
 	InputFormat            string
+	PolicyPath             string
+	VulnReportPath         string
 }
 
 func (o Options) parseOptions() (sbom.ParseOptions, error) {
@@ -74,6 +85,7 @@ func (o Options) buildOptions() (graph.BuildOptions, error) {
 	}
 	bo := graph.DefaultBuildOptions()
 	bo.Scope = scope
+	bo.IncludeContains = o.IncludeContains
 	if o.MaxNodes > 0 {
 		bo.MaxNodes = o.MaxNodes
 	}
@@ -85,6 +97,60 @@ func (o Options) buildOptions() (graph.BuildOptions, error) {
 
 func (o Options) formatType() (format.Format, error) {
 	return format.ParseFormat(o.Format)
+}
+
+func applyPolicy(opts *Options, stderr io.Writer) (map[string]policy.Waiver, error) {
+	if opts.PolicyPath == "" {
+		return nil, nil
+	}
+	cfg, err := policy.LoadFile(opts.PolicyPath)
+	if err != nil {
+		return nil, wrapSanitizedErr(fmt.Errorf("failed to load policy %s: %w", opts.PolicyPath, err))
+	}
+	if opts.Scope == "" && cfg.Scope != "" {
+		opts.Scope = cfg.Scope
+	}
+	if !opts.IncludeContains && cfg.IncludeContains != nil {
+		opts.IncludeContains = *cfg.IncludeContains
+	}
+	if !opts.HasFailOnImpact && cfg.FailOnImpact != nil {
+		opts.HasFailOnImpact = true
+		opts.FailOnImpact = *cfg.FailOnImpact
+	}
+	if !opts.HasFailOnNewHighImpact && cfg.FailOnNewHighImpact != nil {
+		opts.HasFailOnNewHighImpact = true
+		opts.FailOnNewHighImpact = *cfg.FailOnNewHighImpact
+	}
+	if !opts.HasFailOnVulnImpact && cfg.FailOnVulnImpact != nil {
+		opts.HasFailOnVulnImpact = true
+		opts.FailOnVulnImpact = *cfg.FailOnVulnImpact
+	}
+	if !opts.FailOnCycles && cfg.FailOnCycles != nil {
+		opts.FailOnCycles = *cfg.FailOnCycles
+	}
+	if !opts.FailOnDangling && cfg.FailOnDangling != nil {
+		opts.FailOnDangling = *cfg.FailOnDangling
+	}
+	if !opts.HasMinPURLCoverage && cfg.MinPURLCoverage != nil {
+		opts.HasMinPURLCoverage = true
+		opts.MinPURLCoverage = *cfg.MinPURLCoverage
+	}
+	waivers, warnings := cfg.ActiveWaivers(time.Now())
+	writeWarnings(stderr, warnings, opts.Quiet)
+	return waivers, nil
+}
+
+func loadVulns(opts Options, g *graph.Graph, stderr io.Writer) (*vuln.Report, error) {
+	if opts.VulnReportPath == "" {
+		return nil, nil
+	}
+	rep, findings, err := vuln.LoadFile(opts.VulnReportPath, opts.MaxFileBytes)
+	if err != nil {
+		return nil, wrapSanitizedErr(fmt.Errorf("failed to load vuln report %s: %w", opts.VulnReportPath, err))
+	}
+	vuln.Correlate(rep, findings, g)
+	writeWarnings(stderr, rep.Warnings, opts.Quiet)
+	return rep, nil
 }
 
 func loadSBOM(file string, stdin io.Reader, opts Options) (*sbom.Document, error) {
