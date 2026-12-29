@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5 # pin via pinact
+        uses: actions/setup-go@v7 # pin via pinact
         with:
           go-version-file: go.mod
           cache: true
@@ -71,7 +71,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5 # pin via pinact
+        uses: actions/setup-go@v7 # pin via pinact
         with:
           go-version-file: go.mod
           cache: true
@@ -91,7 +91,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5 # pin via pinact
+        uses: actions/setup-go@v7 # pin via pinact
         with:
           go-version-file: go.mod
           cache: true
@@ -109,7 +109,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5 # pin via pinact
+        uses: actions/setup-go@v7 # pin via pinact
         with:
           go-version-file: go.mod
           cache: true
