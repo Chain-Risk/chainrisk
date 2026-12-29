@@ -1,0 +1,16 @@
+{
+  "scope": "runtime",
+  "includeContains": false,
+  "failOnImpact": 50,
+  "failOnNewHighImpact": 10,
+  "failOnVulnImpact": 1,
+  "failOnCycles": false,
+  "minPurlCoverage": 80,
+  "ignore": [
+    {
+      "key": "pkg:generic/openssl",
+      "reason": "Tracked separately by platform security team",
+      "expires": "2027-12-31"
+    }
+  ]
+}

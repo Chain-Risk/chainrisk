@@ -136,6 +136,12 @@ func RunDiff(baseFile, headFile string, stdin io.Reader, stdout, stderr io.Write
 					_, _ = fmt.Fprintf(&buf, "  ~ %s (%d → %d, delta %+d)\n",
 						sanitize.Terminal(e.Key), e.OldImpact, e.NewImpact, e.DeltaImpact)
 				}
+				for _, n := range e.NewlyImpacted {
+					_, _ = fmt.Fprintf(&buf, "      + impacted: %s\n", sanitize.Terminal(n))
+				}
+				for _, r := range e.NoLongerImpacted {
+					_, _ = fmt.Fprintf(&buf, "      - impacted: %s\n", sanitize.Terminal(r))
+				}
 			}
 		}
 		out = buf.Bytes()

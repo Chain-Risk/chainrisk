@@ -1,0 +1,52 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "metadata": {
+    "component": {
+      "bom-ref": "shop-web",
+      "name": "shop-web",
+      "version": "1.1.0",
+      "purl": "pkg:npm/shop-web@1.1.0"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "checkout-api",
+      "name": "checkout-api",
+      "version": "1.1.0",
+      "purl": "pkg:npm/checkout-api@1.1.0"
+    },
+    {
+      "bom-ref": "cart-service",
+      "name": "cart-service",
+      "version": "1.0.0",
+      "purl": "pkg:npm/cart-service@1.0.0"
+    },
+    {
+      "bom-ref": "billing-worker",
+      "name": "billing-worker",
+      "version": "0.4.0",
+      "purl": "pkg:npm/billing-worker@0.4.0"
+    },
+    {
+      "bom-ref": "lodash",
+      "name": "lodash",
+      "version": "4.17.21",
+      "purl": "pkg:npm/lodash@4.17.21"
+    }
+  ],
+  "services": [
+    {
+      "bom-ref": "payment-gateway",
+      "group": "acme",
+      "name": "payment-gateway",
+      "version": "2.2.0"
+    }
+  ],
+  "dependencies": [
+    {"ref": "shop-web", "dependsOn": ["checkout-api", "cart-service", "billing-worker", "payment-gateway"]},
+    {"ref": "checkout-api", "dependsOn": ["lodash"]},
+    {"ref": "cart-service", "dependsOn": ["lodash"]},
+    {"ref": "billing-worker", "dependsOn": ["lodash"]}
+  ]
+}

@@ -105,6 +105,21 @@ func DiffMarkdown(res *graph.DiffResult, policyFailed bool) string {
 			}
 			_, _ = fmt.Fprintf(&b, "| `%s` | `%s` | %d -> %d | %+d |\n", mdCell(e.Key), ver, e.OldImpact, e.NewImpact, e.DeltaImpact)
 		}
+		for _, e := range res.Changed {
+			if len(e.NewlyImpacted) > 0 || len(e.NoLongerImpacted) > 0 {
+				_, _ = fmt.Fprintf(&b, "\n**Impact delta for `%s`:** ", mdCell(e.Key))
+				if len(e.NewlyImpacted) > 0 {
+					_, _ = fmt.Fprintf(&b, "+%d newly impacted (`%s`)", len(e.NewlyImpacted), mdCell(strings.Join(e.NewlyImpacted, ", ")))
+				}
+				if len(e.NewlyImpacted) > 0 && len(e.NoLongerImpacted) > 0 {
+					b.WriteString(", ")
+				}
+				if len(e.NoLongerImpacted) > 0 {
+					_, _ = fmt.Fprintf(&b, "-%d no longer impacted (`%s`)", len(e.NoLongerImpacted), mdCell(strings.Join(e.NoLongerImpacted, ", ")))
+				}
+				b.WriteByte('\n')
+			}
+		}
 	}
 	return b.String()
 }

@@ -32,8 +32,15 @@ go test -fuzz=FuzzBuildAndBlast -fuzztime=10s ./internal/graph
 go test -fuzz=FuzzSanitizeTerminal -fuzztime=10s ./internal/sanitize
 ```
 
+## Documentation References
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — internal pipeline, unified IR, SCC-DAG bitsets, and direction conventions
+- [`docs/USAGE.md`](docs/USAGE.md) — complete CLI flags, policy config, exit codes, and Action reference
+- [`docs/EXAMPLES.md`](docs/EXAMPLES.md) — runnable examples under [`examples/`](examples/)
+- [`THREAT_MODEL.md`](THREAT_MODEL.md) & [`SECURITY.md`](SECURITY.md) — threat model and vulnerability reporting
+
 ## Commits & Pull Requests
 
 - Use Conventional Commit subjects (`<= 72` chars).
 - Keep PRs small and focused, with unit tests for behavior changes.
-- Sign commits (`git commit -S`) as required by branch protection on `main`.
+- Add a DCO sign-off trailer to every commit (`git commit -s`). Cryptographic commit signing (`-S`) is optional and not enforced by repository rulesets.

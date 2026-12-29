@@ -214,7 +214,7 @@ func mapRelationship(rel sbom.Relationship, scope Scope, includeContains bool) (
 			return a, b, true, false
 		}
 		return "", "", false, false
-	case "DEV_DEPENDENCY_OF":
+	case "DEV_DEPENDENCY_OF", "DEV_TOOL_OF":
 		if scope == ScopeDev || scope == ScopeAll {
 			return a, b, true, false
 		}
