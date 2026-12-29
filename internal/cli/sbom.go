@@ -33,8 +33,11 @@ type inspectEdge struct {
 
 // RunSBOMInfo parses an SBOM file (or stdin when file is "-"), builds the
 // scoped dependency graph, writes diagnostics warnings to stderr, and renders
-// output in text, json, sarif, or mermaid format.
+// output in text, json, sarif, mermaid, markdown, or dot format.
 func RunSBOMInfo(file string, stdin io.Reader, stdout, stderr io.Writer, opts Options) error {
+	if _, err := applyPolicy(&opts, stderr); err != nil {
+		return err
+	}
 	fmtType, err := opts.formatType()
 	if err != nil {
 		return wrapSanitizedErr(err)
@@ -73,6 +76,10 @@ func RunSBOMInfo(file string, stdin io.Reader, stdout, stderr io.Writer, opts Op
 		out, err = format.InspectSARIF(opts.ToolVersion, file, g.Diagnostics)
 	case format.FormatMermaid:
 		out = []byte(format.GraphMermaid(g, opts.MaxDiagramNodes))
+	case format.FormatMarkdown:
+		out = []byte(format.InspectMarkdown(g.Diagnostics))
+	case format.FormatDOT:
+		out = []byte(format.GraphDOT(g, opts.MaxDiagramNodes))
 	default:
 		var buf bytes.Buffer
 		d := g.Diagnostics
@@ -120,5 +127,18 @@ func RunSBOMInfo(file string, stdin io.Reader, stdout, stderr io.Writer, opts Op
 	if err != nil {
 		return wrapSanitizedErr(err)
 	}
-	return writeOutput(stdout, out, opts)
+	if err := writeOutput(stdout, out, opts); err != nil {
+		return err
+	}
+	d := g.Diagnostics
+	if opts.FailOnCycles && d.CycleCount > 0 {
+		return wrapSanitizedErr(fmt.Errorf("%w: detected %d dependency cycle SCC(s)", ErrPolicyFailed, d.CycleCount))
+	}
+	if opts.FailOnDangling && d.DanglingRefs > 0 {
+		return wrapSanitizedErr(fmt.Errorf("%w: detected %d dangling relationship(s)", ErrPolicyFailed, d.DanglingRefs))
+	}
+	if opts.HasMinPURLCoverage && d.PURLCoveragePct < opts.MinPURLCoverage {
+		return wrapSanitizedErr(fmt.Errorf("%w: PURL coverage %.1f%% < minimum %.1f%%", ErrPolicyFailed, d.PURLCoveragePct, opts.MinPURLCoverage))
+	}
+	return nil
 }

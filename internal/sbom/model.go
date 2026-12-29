@@ -18,6 +18,7 @@ type InputFormat string
 const (
 	InputFormatAuto      InputFormat = "auto"
 	InputFormatSPDX      InputFormat = "spdx"
+	InputFormatSPDX3     InputFormat = "spdx3"
 	InputFormatCycloneDX InputFormat = "cyclonedx"
 )
 
@@ -28,10 +29,12 @@ func ParseInputFormat(s string) (InputFormat, error) {
 		return InputFormatAuto, nil
 	case InputFormatSPDX:
 		return InputFormatSPDX, nil
+	case InputFormatSPDX3:
+		return InputFormatSPDX3, nil
 	case InputFormatCycloneDX:
 		return InputFormatCycloneDX, nil
 	default:
-		return "", fmt.Errorf("invalid input-format %q (allowed: auto, spdx, cyclonedx)", s)
+		return "", fmt.Errorf("invalid input-format %q (allowed: auto, spdx, spdx3, cyclonedx)", s)
 	}
 }
 
@@ -66,11 +69,13 @@ func (s *SBOM) ToDocument() *Document {
 	}
 }
 
-// Package represents a software component in either SPDX or CycloneDX.
+// Package represents a software component in SPDX 2.3, SPDX 3.0, or CycloneDX.
 type Package struct {
 	SPDXID       string        `json:"SPDXID"`
+	Group        string        `json:"group,omitempty"`
 	Name         string        `json:"name"`
 	VersionInfo  string        `json:"versionInfo,omitempty"`
+	Scope        string        `json:"scope,omitempty"`
 	ExternalRefs []ExternalRef `json:"externalRefs,omitempty"`
 }
 

@@ -1,0 +1,110 @@
+/*
+	Copyright 2026 Suman Mandal (GitHub: jijo-OO7)
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+*/
+
+package format
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/Chain-Risk/chainrisk/internal/graph"
+	"github.com/Chain-Risk/chainrisk/internal/sanitize"
+)
+
+func mdCell(s string) string {
+	clean := sanitize.Terminal(s)
+	clean = strings.ReplaceAll(clean, "|", "\\|")
+	clean = strings.ReplaceAll(clean, "`", "'")
+	return clean
+}
+
+// InspectMarkdown renders SBOM diagnostics as a Markdown summary table.
+func InspectMarkdown(d graph.GraphDiagnostics) string {
+	var b strings.Builder
+	b.WriteString("### ChainRisk SBOM Summary\n\n")
+	b.WriteString("| Metric | Value |\n| :--- | ---: |\n")
+	spec := d.SpecVersion
+	if spec == "" {
+		spec = "unspecified"
+	}
+	_, _ = fmt.Fprintf(&b, "| Format / Spec | `%s` / `%s` |\n", mdCell(string(d.Format)), mdCell(spec))
+	_, _ = fmt.Fprintf(&b, "| Scope | `%s` |\n", mdCell(string(d.Scope)))
+	_, _ = fmt.Fprintf(&b, "| Packages | %d |\n", d.PackageCount)
+	_, _ = fmt.Fprintf(&b, "| PURL Coverage | %d/%d (%.1f%%) |\n", d.WithPURL, d.PackageCount, d.PURLCoveragePct)
+	_, _ = fmt.Fprintf(&b, "| Roots | %d |\n", len(d.RootIDs))
+	_, _ = fmt.Fprintf(&b, "| Cycles (SCCs) | %d |\n", d.CycleCount)
+	_, _ = fmt.Fprintf(&b, "| Dangling Refs | %d |\n", d.DanglingRefs)
+	return b.String()
+}
+
+// BlastMarkdown renders blast-radius results as a Markdown PR summary.
+func BlastMarkdown(g *graph.Graph, res *graph.BlastResult, policyFailed bool) string {
+	var b strings.Builder
+	status := "PASS"
+	if policyFailed {
+		status = "FAIL"
+	}
+	_, _ = fmt.Fprintf(&b, "### ChainRisk Blast Radius (%s)\n\n", status)
+	_, _ = fmt.Fprintf(&b, "- **Target:** `%s`\n", mdCell(g.DisplayLabel(res.TargetID)))
+	_, _ = fmt.Fprintf(&b, "- **Scope:** `%s`\n", mdCell(string(g.Diagnostics.Scope)))
+	_, _ = fmt.Fprintf(&b, "- **Downstream Impact:** %d (direct: %d, transitive: %d)\n\n", res.TotalDownstream, res.DirectCount, res.TransitiveCount)
+	if len(res.Impacted) > 0 {
+		b.WriteString("| Depth | Kind | Component |\n| ---: | :--- | :--- |\n")
+		for _, e := range res.Impacted {
+			kind := "transitive"
+			if e.Direct {
+				kind = "direct"
+			}
+			_, _ = fmt.Fprintf(&b, "| %d | %s | `%s` |\n", e.Depth, kind, mdCell(g.DisplayLabel(e.SPDXID)))
+		}
+	}
+	return b.String()
+}
+
+// ChokepointsMarkdown renders chokepoint rankings as a Markdown table.
+func ChokepointsMarkdown(g *graph.Graph, scope graph.Scope, cps []graph.Chokepoint) string {
+	var b strings.Builder
+	b.WriteString("### ChainRisk Top Chokepoints\n\n")
+	_, _ = fmt.Fprintf(&b, "Scope: `%s`\n\n", mdCell(string(scope)))
+	b.WriteString("| Rank | Package | Downstream | Direct | Transitive |\n| ---: | :--- | ---: | ---: | ---: |\n")
+	for i, cp := range cps {
+		_, _ = fmt.Fprintf(&b, "| %d | `%s` | %d | %d | %d |\n", i+1, mdCell(g.DisplayLabel(cp.SPDXID)), cp.TotalDownstream, cp.DirectCount, cp.TransitiveCount)
+	}
+	return b.String()
+}
+
+// DiffMarkdown renders SBOM diff results as a Markdown PR comment.
+func DiffMarkdown(res *graph.DiffResult, policyFailed bool) string {
+	var b strings.Builder
+	status := "PASS"
+	if policyFailed {
+		status = "FAIL"
+	}
+	_, _ = fmt.Fprintf(&b, "### ChainRisk SBOM Diff (%s)\n\n", status)
+	_, _ = fmt.Fprintf(&b, "| Added | Removed | Changed | New High-Impact |\n| ---: | ---: | ---: | ---: |\n| %d | %d | %d | %d |\n",
+		len(res.Added), len(res.Removed), len(res.Changed), len(res.NewHighImpact))
+	if len(res.Added) > 0 {
+		b.WriteString("\n#### Added\n\n| Package | Version | Impact |\n| :--- | :--- | ---: |\n")
+		for _, e := range res.Added {
+			_, _ = fmt.Fprintf(&b, "| `%s` | `%s` | %d |\n", mdCell(e.Key), mdCell(e.NewVersion), e.NewImpact)
+		}
+	}
+	if len(res.Changed) > 0 {
+		b.WriteString("\n#### Changed\n\n| Package | Version | Impact | Delta |\n| :--- | :--- | ---: | ---: |\n")
+		for _, e := range res.Changed {
+			ver := mdCell(e.OldVersion) + " -> " + mdCell(e.NewVersion)
+			if e.OldVersion == e.NewVersion {
+				ver = mdCell(e.NewVersion)
+			}
+			_, _ = fmt.Fprintf(&b, "| `%s` | `%s` | %d -> %d | %+d |\n", mdCell(e.Key), ver, e.OldImpact, e.NewImpact, e.DeltaImpact)
+		}
+	}
+	return b.String()
+}

@@ -144,8 +144,16 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fs := newFlagSet("chainrisk " + command)
 		var opts cli.Options
 		registerCommonFlags(fs, &opts, noColor)
+		var minPURL optionalFloatFlag
+		fs.BoolVar(&opts.FailOnCycles, "fail-on-cycles", false, "exit 3 when dependency cycles (SCCs) are detected")
+		fs.BoolVar(&opts.FailOnDangling, "fail-on-dangling", false, "exit 3 when dangling relationships are detected")
+		fs.Var(&minPURL, "min-purl-coverage", "exit 3 when PURL coverage % is below threshold")
 
-		files, err := parseFilesAndFlags(fs, cmdArgs, 1, commonValueFlags())
+		vf := commonValueFlags()
+		vf["-min-purl-coverage"] = true
+		vf["--min-purl-coverage"] = true
+
+		files, err := parseFilesAndFlags(fs, cmdArgs, 1, vf)
 		if err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				writeSBOMInfoHelp(stderr)
@@ -160,6 +168,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeSBOMInfoHelp(stderr)
 			return ExitUsage
 		}
+		opts.HasMinPURLCoverage = minPURL.set
+		opts.MinPURLCoverage = minPURL.value
 		if err := cli.RunSBOMInfo(files[0], stdin, stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
 			return exitCodeForError(err)
@@ -172,13 +182,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		registerCommonFlags(fs, &opts, noColor)
 		var target uniqueStringFlag
 		var failOnImpact optionalIntFlag
+		var failOnVulnImpact optionalIntFlag
 		fs.Var(&target, "target", "target dependency (SPDXID, PURL, name@version, or unique name)")
 		fs.IntVar(&opts.MaxDepth, "max-depth", 0, "maximum BFS traversal depth (0 unlimited)")
 		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
 		fs.Var(&failOnImpact, "fail-on-impact", "exit 3 when total downstream impact >= N")
+		fs.Var(&failOnVulnImpact, "fail-on-vuln-impact", "exit 3 when vulnerable target downstream impact >= N")
 
 		vf := commonValueFlags()
-		for _, k := range []string{"-target", "--target", "-max-depth", "--max-depth", "-timeout", "--timeout", "-fail-on-impact", "--fail-on-impact"} {
+		for _, k := range []string{"-target", "--target", "-max-depth", "--max-depth", "-timeout", "--timeout", "-fail-on-impact", "--fail-on-impact", "-fail-on-vuln-impact", "--fail-on-vuln-impact"} {
 			vf[k] = true
 		}
 
@@ -209,6 +221,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		opts.HasFailOnImpact = failOnImpact.set
 		opts.FailOnImpact = failOnImpact.value
+		opts.HasFailOnVulnImpact = failOnVulnImpact.set
+		opts.FailOnVulnImpact = failOnVulnImpact.value
 
 		if err := cli.RunBlast(files[0], target.value, stdin, stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
@@ -220,12 +234,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fs := newFlagSet("chainrisk chokepoints")
 		var opts cli.Options
 		registerCommonFlags(fs, &opts, noColor)
+		var failOnVulnImpact optionalIntFlag
 		fs.IntVar(&opts.Top, "top", 10, "number of top chokepoints to display")
 		fs.IntVar(&opts.MaxDepth, "max-depth", 0, "maximum BFS traversal depth (0 unlimited)")
 		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
+		fs.Var(&failOnVulnImpact, "fail-on-vuln-impact", "exit 3 when a vulnerable chokepoint impact >= N")
 
 		vf := commonValueFlags()
-		for _, k := range []string{"-top", "--top", "-max-depth", "--max-depth", "-timeout", "--timeout"} {
+		for _, k := range []string{"-top", "--top", "-max-depth", "--max-depth", "-timeout", "--timeout", "-fail-on-vuln-impact", "--fail-on-vuln-impact"} {
 			vf[k] = true
 		}
 
@@ -249,6 +265,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeChokepointsHelp(stderr)
 			return ExitUsage
 		}
+		opts.HasFailOnVulnImpact = failOnVulnImpact.set
+		opts.FailOnVulnImpact = failOnVulnImpact.value
 		if err := cli.RunChokepoints(files[0], stdin, stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
 			return exitCodeForError(err)
@@ -303,11 +321,51 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return ExitOK
 
+	case "completion":
+		if len(cmdArgs) == 1 && (cmdArgs[0] == "-h" || cmdArgs[0] == "--help") {
+			_, _ = fmt.Fprintln(stderr, "Usage: chainrisk completion <bash|zsh|fish>")
+			return ExitOK
+		}
+		if len(cmdArgs) != 1 {
+			writeError(stderr, "usage: chainrisk completion <bash|zsh|fish>")
+			return ExitUsage
+		}
+		if err := cli.WriteCompletion(stdout, cmdArgs[0]); err != nil {
+			writeError(stderr, err.Error())
+			return ExitUsage
+		}
+		return ExitOK
+
 	default:
 		writeError(stderr, fmt.Sprintf("unknown command: %s", command))
 		writeRootHelp(stderr)
 		return ExitUsage
 	}
+}
+
+type optionalFloatFlag struct {
+	set   bool
+	value float64
+}
+
+func (f *optionalFloatFlag) String() string {
+	if !f.set {
+		return ""
+	}
+	return strconv.FormatFloat(f.value, 'f', -1, 64)
+}
+
+func (f *optionalFloatFlag) Set(val string) error {
+	v, err := strconv.ParseFloat(val, 64)
+	if err != nil {
+		return fmt.Errorf("invalid percentage value %q", val)
+	}
+	if v < 0 || v > 100 {
+		return errors.New("percentage must be between 0 and 100")
+	}
+	f.set = true
+	f.value = v
+	return nil
 }
 
 func registerCommonFlags(fs *flag.FlagSet, opts *cli.Options, defaultNoColor bool) {
@@ -317,14 +375,17 @@ func registerCommonFlags(fs *flag.FlagSet, opts *cli.Options, defaultNoColor boo
 	fs.BoolVar(&opts.NoFollow, "no-follow", false, "refuse to follow symlinks on input files")
 	fs.Int64Var(&opts.MaxFileBytes, "max-file-size", 0, "max SBOM input size in bytes (0 uses 64 MiB default)")
 	fs.StringVar(&opts.Scope, "scope", string(graph.ScopeRuntime), "dependency scope: runtime, dev, build, all")
+	fs.BoolVar(&opts.IncludeContains, "include-contains", false, "include CONTAINS relationships in dependency graph")
 	fs.IntVar(&opts.MaxNodes, "max-nodes", 0, "max graph nodes (0 uses 250000 default)")
 	fs.IntVar(&opts.MaxEdges, "max-edges", 0, "max graph edges (0 uses 1000000 default)")
-	fs.StringVar(&opts.Format, "format", string(format.FormatText), "output format: text, json, sarif, mermaid")
+	fs.StringVar(&opts.Format, "format", string(format.FormatText), "output format: text, json, sarif, mermaid, markdown, dot")
 	fs.BoolVar(&opts.ShowPaths, "show-paths", false, "include shortest paths in text blast output")
 	fs.BoolVar(&opts.Quiet, "quiet", false, "suppress non-fatal diagnostic warnings on stderr")
 	fs.StringVar(&opts.Output, "output", "", "write output to path (atomic, symlink-safe) or '-' for stdout")
-	fs.IntVar(&opts.MaxDiagramNodes, "max-diagram-nodes", format.DefaultMaxDiagramNodes, "max nodes in Mermaid diagrams")
-	fs.StringVar(&opts.InputFormat, "input-format", string(sbom.InputFormatAuto), "input SBOM format: auto, spdx, cyclonedx")
+	fs.IntVar(&opts.MaxDiagramNodes, "max-diagram-nodes", format.DefaultMaxDiagramNodes, "max nodes in Mermaid/DOT diagrams")
+	fs.StringVar(&opts.InputFormat, "input-format", string(sbom.InputFormatAuto), "input SBOM format: auto, spdx, spdx3, cyclonedx")
+	fs.StringVar(&opts.PolicyPath, "policy", "", "path to .chainrisk.json policy config and waivers")
+	fs.StringVar(&opts.VulnReportPath, "vuln-report", "", "path to offline Trivy, Grype, OSV, or OpenVEX JSON report")
 }
 
 func validateCommonOptions(opts *cli.Options) error {
@@ -370,6 +431,10 @@ func commonValueFlags() map[string]bool {
 		"--max-diagram-nodes": true,
 		"-input-format":       true,
 		"--input-format":      true,
+		"-policy":             true,
+		"--policy":            true,
+		"-vuln-report":        true,
+		"--vuln-report":       true,
 	}
 }
 
@@ -461,6 +526,7 @@ Commands:
   blast <file> --target=<dep>   Analyze downstream blast radius for a dependency
   chokepoints <file>            Rank highest-impact packages in the graph
   diff <base> <head>            Compare downstream impact between two SBOMs
+  completion <bash|zsh|fish>    Generate shell completion script
   version                       Print version, commit, and build date
 
 Global Flags:
@@ -486,9 +552,15 @@ func writeSBOMInfoHelp(w io.Writer) {
   chainrisk inspect [options] <file>
 
 Options:
-  --format=<fmt>           Output format: text, json, sarif, mermaid (default: text)
+  --format=<fmt>           Output format: text, json, sarif, mermaid, markdown, dot (default: text)
+  --input-format=<fmt>     Input format: auto, spdx, spdx3, cyclonedx (default: auto)
   --output=<path>          Write output atomically to <path>, or '-' for stdout
-  --max-diagram-nodes=<N>  Max nodes in Mermaid output (default: 50)
+  --max-diagram-nodes=<N>  Max nodes in Mermaid/DOT output (default: 50)
+  --include-contains       Include CONTAINS relationships in dependency graph
+  --policy=<path>          Path to .chainrisk.json policy config and waivers
+  --fail-on-cycles         Exit 3 when dependency cycles (SCCs) are detected
+  --fail-on-dangling       Exit 3 when dangling relationships are detected
+  --min-purl-coverage=<P>  Exit 3 when PURL coverage % is below P
   --quiet                  Suppress non-fatal warnings on stderr
   --scope=<scope>          Dependency scope: runtime, dev, build, all (default: runtime)
   --root-dir=<dir>         Confine input/output paths to <dir> (relative path required)
@@ -500,7 +572,7 @@ Options:
   -h, --help               Show help
 
 Input:
-  <file>  Path to SPDX JSON file, or '-' for stdin. Use '--' before flag-shaped names.
+  <file>  Path to SPDX 2.3, SPDX 3.0 JSON-LD, or CycloneDX 1.4-1.7 JSON file, or '-' for stdin.
 
 Exit Codes:
   0  Success | 1  Error | 2  Usage | 3  Policy failed | 4  Limit exceeded
@@ -513,26 +585,31 @@ func writeBlastHelp(w io.Writer) {
   chainrisk blast [options] --target <dependency> <file>
 
 Options:
-  --target=<dep>           Target dependency (SPDXID, PURL, name@version, or unique name; required once)
-  --format=<fmt>           Output format: text, json, sarif, mermaid (default: text)
-  --output=<path>          Write output atomically to <path>, or '-' for stdout
-  --show-paths             Print shortest impact paths in text output
-  --max-diagram-nodes=<N>  Max nodes in Mermaid output (default: 50)
-  --quiet                  Suppress non-fatal warnings on stderr
-  --scope=<scope>          Dependency scope: runtime, dev, build, all (default: runtime)
-  --max-depth=<N>          Maximum BFS traversal depth (0 unlimited)
-  --timeout=<dur>          Traversal timeout, e.g. 5s (0 unlimited)
-  --fail-on-impact=<N>     Exit 3 when total downstream impact >= N (excludes target)
-  --root-dir=<dir>         Confine input/output paths to <dir> (relative path required)
-  --no-follow              Refuse to follow symlinks on input files
-  --max-file-size=<bytes>  Maximum input size in bytes (default: 67108864 / 64 MiB)
-  --max-nodes=<N>          Maximum graph nodes (default: 250000)
-  --max-edges=<N>          Maximum graph edges (default: 1000000)
-  --no-color               Disable colored output (also respects NO_COLOR)
-  -h, --help               Show help
+  --target=<dep>              Target dependency (SPDXID, PURL, name@version, or unique name; required once)
+  --format=<fmt>              Output format: text, json, sarif, mermaid, markdown, dot (default: text)
+  --input-format=<fmt>        Input format: auto, spdx, spdx3, cyclonedx (default: auto)
+  --output=<path>             Write output atomically to <path>, or '-' for stdout
+  --show-paths                Print shortest impact paths in text output
+  --max-diagram-nodes=<N>     Max nodes in Mermaid/DOT output (default: 50)
+  --include-contains          Include CONTAINS relationships in dependency graph
+  --policy=<path>             Path to .chainrisk.json policy config and waivers
+  --vuln-report=<path>        Path to offline Trivy, Grype, OSV, or OpenVEX JSON report
+  --fail-on-impact=<N>        Exit 3 when total downstream impact >= N (excludes target)
+  --fail-on-vuln-impact=<N>   Exit 3 when vulnerable target downstream impact >= N
+  --quiet                     Suppress non-fatal warnings on stderr
+  --scope=<scope>             Dependency scope: runtime, dev, build, all (default: runtime)
+  --max-depth=<N>             Maximum BFS traversal depth (0 unlimited)
+  --timeout=<dur>             Traversal timeout, e.g. 5s (0 unlimited)
+  --root-dir=<dir>            Confine input/output paths to <dir> (relative path required)
+  --no-follow                 Refuse to follow symlinks on input files
+  --max-file-size=<bytes>     Maximum input size in bytes (default: 67108864 / 64 MiB)
+  --max-nodes=<N>             Maximum graph nodes (default: 250000)
+  --max-edges=<N>             Maximum graph edges (default: 1000000)
+  --no-color                  Disable colored output (also respects NO_COLOR)
+  -h, --help                  Show help
 
 Input:
-  <file>  Path to SPDX JSON file, or '-' for stdin. Use '--' before flag-shaped names.
+  <file>  Path to SPDX 2.3, SPDX 3.0 JSON-LD, or CycloneDX 1.4-1.7 JSON file, or '-' for stdin.
 
 Exit Codes:
   0  Success | 1  Error | 2  Usage | 3  Policy failed (>= N) | 4  Limit exceeded
@@ -544,21 +621,26 @@ func writeChokepointsHelp(w io.Writer) {
   chainrisk chokepoints [options] <file>
 
 Options:
-  --top=<N>                Number of top chokepoints to show (default: 10)
-  --format=<fmt>           Output format: text, json, sarif, mermaid (default: text)
-  --output=<path>          Write output atomically to <path>, or '-' for stdout
-  --max-diagram-nodes=<N>  Max nodes in Mermaid output (default: 50)
-  --quiet                  Suppress non-fatal warnings on stderr
-  --scope=<scope>          Dependency scope: runtime, dev, build, all (default: runtime)
-  --max-depth=<N>          Maximum BFS traversal depth (0 unlimited)
-  --timeout=<dur>          Traversal timeout, e.g. 5s (0 unlimited)
-  --root-dir=<dir>         Confine input/output paths to <dir> (relative path required)
-  --no-follow              Refuse to follow symlinks on input files
-  --max-file-size=<bytes>  Maximum input size in bytes (default: 67108864 / 64 MiB)
-  --max-nodes=<N>          Maximum graph nodes (default: 250000)
-  --max-edges=<N>          Maximum graph edges (default: 1000000)
-  --no-color               Disable colored output (also respects NO_COLOR)
-  -h, --help               Show help
+  --top=<N>                  Number of top chokepoints to show (default: 10)
+  --format=<fmt>             Output format: text, json, sarif, mermaid, markdown, dot (default: text)
+  --input-format=<fmt>       Input format: auto, spdx, spdx3, cyclonedx (default: auto)
+  --output=<path>            Write output atomically to <path>, or '-' for stdout
+  --max-diagram-nodes=<N>    Max nodes in Mermaid/DOT output (default: 50)
+  --include-contains         Include CONTAINS relationships in dependency graph
+  --policy=<path>            Path to .chainrisk.json policy config and waivers
+  --vuln-report=<path>       Path to offline Trivy, Grype, OSV, or OpenVEX JSON report
+  --fail-on-vuln-impact=<N>  Exit 3 when a vulnerable chokepoint impact >= N
+  --quiet                    Suppress non-fatal warnings on stderr
+  --scope=<scope>            Dependency scope: runtime, dev, build, all (default: runtime)
+  --max-depth=<N>            Maximum BFS traversal depth (0 unlimited)
+  --timeout=<dur>            Traversal timeout, e.g. 5s (0 unlimited)
+  --root-dir=<dir>           Confine input/output paths to <dir> (relative path required)
+  --no-follow                Refuse to follow symlinks on input files
+  --max-file-size=<bytes>    Maximum input size in bytes (default: 67108864 / 64 MiB)
+  --max-nodes=<N>            Maximum graph nodes (default: 250000)
+  --max-edges=<N>            Maximum graph edges (default: 1000000)
+  --no-color                 Disable colored output (also respects NO_COLOR)
+  -h, --help                 Show help
 
 Exit Codes:
   0  Success | 1  Error | 2  Usage | 3  Policy failed | 4  Limit exceeded
@@ -571,9 +653,12 @@ func writeDiffHelp(w io.Writer) {
 
 Options:
   --fail-on-new-high-impact=<N>  Exit 3 when any new/increased package impact >= N
-  --format=<fmt>                 Output format: text, json, sarif, mermaid (default: text)
+  --format=<fmt>                 Output format: text, json, sarif, mermaid, markdown, dot (default: text)
+  --input-format=<fmt>           Input format: auto, spdx, spdx3, cyclonedx (default: auto)
   --output=<path>                Write output atomically to <path>, or '-' for stdout
-  --max-diagram-nodes=<N>        Max nodes in Mermaid output (default: 50)
+  --max-diagram-nodes=<N>        Max nodes in Mermaid/DOT output (default: 50)
+  --include-contains             Include CONTAINS relationships in dependency graph
+  --policy=<path>                Path to .chainrisk.json policy config and waivers
   --quiet                        Suppress non-fatal warnings on stderr
   --scope=<scope>                Dependency scope: runtime, dev, build, all (default: runtime)
   --max-depth=<N>                Maximum BFS traversal depth (0 unlimited)

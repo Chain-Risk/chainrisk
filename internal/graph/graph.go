@@ -58,9 +58,10 @@ func ParseScope(s string) (Scope, error) {
 
 // BuildOptions configures graph construction bounds and relationship scoping.
 type BuildOptions struct {
-	Scope    Scope
-	MaxNodes int
-	MaxEdges int
+	Scope           Scope
+	MaxNodes        int
+	MaxEdges        int
+	IncludeContains bool
 }
 
 // DefaultBuildOptions returns default runtime-scoped graph build options.
@@ -103,6 +104,7 @@ type GraphDiagnostics struct {
 	DanglingNone        int              `json:"danglingNone"`
 	DanglingExternal    int              `json:"danglingExternal"`
 	DanglingUnknown     int              `json:"danglingUnknown"`
+	DeclaredRootIDs     []string         `json:"declaredRootIds,omitempty"`
 	RootIDs             []string         `json:"rootIds"`
 	CycleCount          int              `json:"cycleCount"`
 	Warnings            []string         `json:"warnings,omitempty"`
@@ -133,7 +135,7 @@ func (g *Graph) SortedIDs() []string {
 	return ids
 }
 
-// DisplayLabel formats a package as a human-readable label including ID.
+// DisplayLabel formats a package as a human-readable label including group and ID.
 func (g *Graph) DisplayLabel(id string) string {
 	if g == nil {
 		return id
@@ -145,6 +147,9 @@ func (g *Graph) DisplayLabel(id string) string {
 	name := pkg.Name
 	if name == "" {
 		return id
+	}
+	if pkg.Group != "" {
+		name = pkg.Group + "/" + name
 	}
 	if pkg.VersionInfo != "" {
 		return fmt.Sprintf("%s@%s (%s)", name, pkg.VersionInfo, id)

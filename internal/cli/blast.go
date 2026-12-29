@@ -19,6 +19,7 @@ import (
 	"github.com/Chain-Risk/chainrisk/internal/format"
 	"github.com/Chain-Risk/chainrisk/internal/graph"
 	"github.com/Chain-Risk/chainrisk/internal/sanitize"
+	"github.com/Chain-Risk/chainrisk/internal/vuln"
 )
 
 type blastJSON struct {
@@ -26,13 +27,18 @@ type blastJSON struct {
 	Command       string             `json:"command"`
 	Scope         graph.Scope        `json:"scope"`
 	Result        *graph.BlastResult `json:"result"`
+	Vulns         *vuln.Report       `json:"vulns,omitempty"`
 	PolicyFailed  bool               `json:"policyFailed"`
 }
 
 // RunBlast parses an SBOM file (or stdin when file is "-"), resolves target
-// unambiguously, computes bounded blast radius, renders text/json/sarif/mermaid,
-// and returns ErrPolicyFailed when --fail-on-impact threshold is met (>= N).
+// unambiguously, computes bounded blast radius, renders output, and returns
+// ErrPolicyFailed when --fail-on-impact or --fail-on-vuln-impact threshold is met (>= N).
 func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Writer, opts Options) error {
+	waivers, err := applyPolicy(&opts, stderr)
+	if err != nil {
+		return err
+	}
 	fmtType, err := opts.formatType()
 	if err != nil {
 		return wrapSanitizedErr(err)
@@ -57,6 +63,11 @@ func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Wri
 		return wrapSanitizedErr(err)
 	}
 
+	vulns, err := loadVulns(opts, g, stderr)
+	if err != nil {
+		return err
+	}
+
 	blastOpts := graph.BlastOptions{
 		MaxDepth: opts.MaxDepth,
 		MaxNodes: opts.MaxNodes,
@@ -67,7 +78,20 @@ func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Wri
 		return wrapSanitizedErr(err)
 	}
 
-	policyFailed := opts.HasFailOnImpact && res.TotalDownstream >= opts.FailOnImpact
+	targetKey := graph.CanonicalPackageKey(res.Target)
+	_, waived := waivers[targetKey]
+	if !waived {
+		_, waived = waivers[targetID]
+	}
+
+	policyFailed := opts.HasFailOnImpact && res.TotalDownstream >= opts.FailOnImpact && !waived
+	vulnFailed := false
+	if opts.HasFailOnVulnImpact && vulns != nil && !waived {
+		if _, has := vulns.ByPackageID[targetID]; has && res.TotalDownstream >= opts.FailOnVulnImpact {
+			vulnFailed = true
+			policyFailed = true
+		}
+	}
 
 	var out []byte
 	switch fmtType {
@@ -77,17 +101,27 @@ func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Wri
 			Command:       "blast",
 			Scope:         g.Diagnostics.Scope,
 			Result:        res,
+			Vulns:         vulns,
 			PolicyFailed:  policyFailed,
 		})
 	case format.FormatSARIF:
 		out, err = format.BlastSARIF(opts.ToolVersion, file, g, res, policyFailed)
 	case format.FormatMermaid:
 		out = []byte(format.BlastMermaid(g, res, opts.MaxDiagramNodes))
+	case format.FormatMarkdown:
+		out = []byte(format.BlastMarkdown(g, res, policyFailed))
+	case format.FormatDOT:
+		out = []byte(format.BlastDOT(g, res, opts.MaxDiagramNodes))
 	default:
 		var buf bytes.Buffer
 		WriteHeader(&buf, "BLAST RADIUS", "🚨", opts)
 		_, _ = fmt.Fprintf(&buf, "Target: %s\n", sanitize.Terminal(g.DisplayLabel(res.TargetID)))
 		_, _ = fmt.Fprintf(&buf, "Scope: %s\n", sanitize.Terminal(string(g.Diagnostics.Scope)))
+		if vulns != nil {
+			if vs, ok := vulns.ByPackageID[res.TargetID]; ok {
+				_, _ = fmt.Fprintf(&buf, "Known Vulnerabilities on Target: %d (max severity: %s)\n", vs.Count, sanitize.Terminal(vs.MaxSeverity))
+			}
+		}
 		_, _ = fmt.Fprintln(&buf)
 
 		WriteSection(&buf, "Affected Downstream Components:", "📦", opts)
@@ -119,6 +153,10 @@ func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Wri
 		return err
 	}
 
+	if vulnFailed {
+		return wrapSanitizedErr(fmt.Errorf("%w: vulnerable target downstream impact %d >= threshold %d",
+			ErrPolicyFailed, res.TotalDownstream, opts.FailOnVulnImpact))
+	}
 	if policyFailed {
 		return wrapSanitizedErr(fmt.Errorf("%w: total downstream impact %d >= threshold %d",
 			ErrPolicyFailed, res.TotalDownstream, opts.FailOnImpact))
