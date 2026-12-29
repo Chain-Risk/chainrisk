@@ -77,7 +77,7 @@ jobs:
           cache: true
 
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v7 # pin via pinact
+        uses: golangci/golangci-lint-action@v9 # pin via pinact
         with:
           version: v2.16.0
 
