@@ -45,6 +45,7 @@ type BlastResult struct {
 	DirectCount     int           `json:"directCount"`
 	TransitiveCount int           `json:"transitiveCount"`
 	TotalDownstream int           `json:"totalDownstream"`
+	RiskScore       *RiskScore    `json:"riskScore,omitempty"`
 	Impacted        []ImpactEntry `json:"impacted"`
 }
 

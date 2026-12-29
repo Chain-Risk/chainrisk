@@ -186,11 +186,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fs.Var(&target, "target", "target dependency (SPDXID, PURL, name@version, or unique name)")
 		fs.IntVar(&opts.MaxDepth, "max-depth", 0, "maximum BFS traversal depth (0 unlimited)")
 		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
+		fs.BoolVar(&opts.Score, "score", false, "compute 0-100 offline reachability risk score")
+		fs.Float64Var(&opts.DepthDecay, "depth-decay", graph.DefaultDepthDecay, "per-hop risk attenuation factor in (0, 1]")
 		fs.Var(&failOnImpact, "fail-on-impact", "exit 3 when total downstream impact >= N")
 		fs.Var(&failOnVulnImpact, "fail-on-vuln-impact", "exit 3 when vulnerable target downstream impact >= N")
 
 		vf := commonValueFlags()
-		for _, k := range []string{"-target", "--target", "-max-depth", "--max-depth", "-timeout", "--timeout", "-fail-on-impact", "--fail-on-impact", "-fail-on-vuln-impact", "--fail-on-vuln-impact"} {
+		for _, k := range []string{"-target", "--target", "-max-depth", "--max-depth", "-timeout", "--timeout", "-depth-decay", "--depth-decay", "-fail-on-impact", "--fail-on-impact", "-fail-on-vuln-impact", "--fail-on-vuln-impact"} {
 			vf[k] = true
 		}
 
@@ -214,6 +216,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeBlastHelp(stderr)
 			return ExitUsage
 		}
+		if opts.DepthDecay <= 0 || opts.DepthDecay > 1 {
+			writeError(stderr, "--depth-decay must be in (0, 1]")
+			writeBlastHelp(stderr)
+			return ExitUsage
+		}
 		if !target.set || target.value == "" {
 			writeError(stderr, "--target is required")
 			writeBlastHelp(stderr)
@@ -225,6 +232,51 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		opts.FailOnVulnImpact = failOnVulnImpact.value
 
 		if err := cli.RunBlast(files[0], target.value, stdin, stdout, stderr, opts); err != nil {
+			writeError(stderr, err.Error())
+			return exitCodeForError(err)
+		}
+		return ExitOK
+
+	case "metrics":
+		fs := newFlagSet("chainrisk metrics")
+		var opts cli.Options
+		registerCommonFlags(fs, &opts, noColor)
+		fs.IntVar(&opts.Top, "top", 5, "number of top chokepoints and risky packages to show")
+		fs.IntVar(&opts.MaxDepth, "max-depth", 0, "maximum BFS traversal depth (0 unlimited)")
+		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
+		fs.Float64Var(&opts.DepthDecay, "depth-decay", graph.DefaultDepthDecay, "per-hop risk attenuation factor in (0, 1]")
+
+		vf := commonValueFlags()
+		for _, k := range []string{"-top", "--top", "-max-depth", "--max-depth", "-timeout", "--timeout", "-depth-decay", "--depth-decay"} {
+			vf[k] = true
+		}
+
+		files, err := parseFilesAndFlags(fs, cmdArgs, 1, vf)
+		if err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				writeMetricsHelp(stderr)
+				return ExitOK
+			}
+			writeError(stderr, err.Error())
+			writeMetricsHelp(stderr)
+			return ExitUsage
+		}
+		if err := validateCommonOptions(&opts); err != nil {
+			writeError(stderr, err.Error())
+			writeMetricsHelp(stderr)
+			return ExitUsage
+		}
+		if opts.Top < 0 || opts.MaxDepth < 0 || opts.Timeout < 0 {
+			writeError(stderr, "--top, --max-depth, and --timeout must be >= 0")
+			writeMetricsHelp(stderr)
+			return ExitUsage
+		}
+		if opts.DepthDecay <= 0 || opts.DepthDecay > 1 {
+			writeError(stderr, "--depth-decay must be in (0, 1]")
+			writeMetricsHelp(stderr)
+			return ExitUsage
+		}
+		if err := cli.RunMetrics(files[0], stdin, stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
 			return exitCodeForError(err)
 		}
@@ -537,6 +589,7 @@ Commands:
   blast <file> --target=<dep>   Analyze downstream blast radius for a dependency
   chokepoints <file>            Rank highest-impact packages in the graph
   diff <base> <head>            Compare downstream impact between two SBOMs
+  metrics <file>                Display developer metrics, charts, and insights
   completion <bash|zsh|fish>    Generate shell completion script
   version                       Print version, commit, and build date
 
@@ -601,6 +654,8 @@ Options:
   --input-format=<fmt>        Input format: auto, spdx, spdx3, cyclonedx (default: auto)
   --output=<path>             Write output atomically to <path>, or '-' for stdout
   --show-paths                Print shortest impact paths in text output
+  --score                     Compute 0-100 offline reachability risk score
+  --depth-decay=<f>           Per-hop risk attenuation factor in (0, 1] (default: 0.7)
   --max-diagram-nodes=<N>     Max nodes in Mermaid/DOT output (default: 50)
   --include-contains          Include CONTAINS relationships in dependency graph
   --policy=<path>             Path to .chainrisk.json policy config and waivers
@@ -624,6 +679,40 @@ Input:
 
 Exit Codes:
   0  Success | 1  Error | 2  Usage | 3  Policy failed (>= N) | 4  Limit exceeded
+`)
+}
+
+func writeMetricsHelp(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  chainrisk metrics [options] <file>
+
+Options:
+  --top=<N>                  Number of top chokepoints and risky packages to show (default: 5)
+  --format=<fmt>             Output format: text, json, markdown, sarif, mermaid, dot (default: text)
+  --input-format=<fmt>       Input format: auto, spdx, spdx3, cyclonedx (default: auto)
+  --output=<path>            Write output atomically to <path>, or '-' for stdout
+  --depth-decay=<f>          Per-hop risk attenuation factor in (0, 1] (default: 0.7)
+  --max-diagram-nodes=<N>    Max nodes in Mermaid/DOT output (default: 50)
+  --include-contains         Include CONTAINS relationships in dependency graph
+  --policy=<path>            Path to .chainrisk.json policy config and waivers
+  --vuln-report=<path>       Path to offline Trivy, Grype, OSV, or OpenVEX JSON report
+  --quiet                    Suppress non-fatal warnings on stderr
+  --scope=<scope>            Dependency scope: runtime, dev, build, all (default: runtime)
+  --max-depth=<N>            Maximum BFS traversal depth (0 unlimited)
+  --timeout=<dur>            Traversal timeout, e.g. 5s (0 unlimited)
+  --root-dir=<dir>           Confine input/output paths to <dir> (relative path required)
+  --no-follow                Refuse to follow symlinks on input files
+  --max-file-size=<bytes>    Maximum input size in bytes (default: 67108864 / 64 MiB)
+  --max-nodes=<N>            Maximum graph nodes (default: 250000)
+  --max-edges=<N>            Maximum graph edges (default: 1000000)
+  --no-color                 Disable colored output (also respects NO_COLOR)
+  -h, --help                 Show help
+
+Input:
+  <file>  Path to SPDX 2.3, SPDX 3.0 JSON-LD, or CycloneDX 1.4-1.7 JSON file, or '-' for stdin.
+
+Exit Codes:
+  0  Success | 1  Error | 2  Usage | 4  Limit exceeded
 `)
 }
 

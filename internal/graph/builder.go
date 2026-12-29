@@ -41,6 +41,7 @@ func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 		Reverse:   make(map[string][]string, len(s.Packages)),
 		PURLIndex: make(map[string][]string),
 		NameIndex: make(map[string][]string),
+		EdgeTypes: make(map[string]string, len(s.Relationships)),
 		Diagnostics: GraphDiagnostics{
 			Format:         s.Format,
 			SpecVersion:    s.SpecVersion,
@@ -123,6 +124,7 @@ func BuildGraph(s *sbom.Document, opts BuildOptions) (*Graph, error) {
 
 		g.Adjacency[from] = append(g.Adjacency[from], to)
 		g.Reverse[to] = append(g.Reverse[to], from)
+		g.EdgeTypes[from+"\x00"+to] = rel.RelationshipType
 		g.Diagnostics.IncludedByType[rel.RelationshipType]++
 		if isLink {
 			g.Diagnostics.LinkEdges++

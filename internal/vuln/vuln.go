@@ -47,11 +47,12 @@ type PackageSummary struct {
 
 // Report holds parsed offline vulnerability findings and graph correlation results.
 type Report struct {
-	Source          string                    `json:"source"`
-	TotalFindings   int                       `json:"totalFindings"`
-	SuppressedByVEX int                       `json:"suppressedByVex,omitempty"`
-	ByPackageID     map[string]PackageSummary `json:"byPackageId"`
-	Warnings        []string                  `json:"warnings,omitempty"`
+	Source                string                    `json:"source"`
+	TotalFindings         int                       `json:"totalFindings"`
+	SuppressedByVEX       int                       `json:"suppressedByVex,omitempty"`
+	SuppressedByPackageID map[string]bool           `json:"suppressedByPackageId,omitempty"`
+	ByPackageID           map[string]PackageSummary `json:"byPackageId"`
+	Warnings              []string                  `json:"warnings,omitempty"`
 }
 
 // LoadFile reads a bounded offline vulnerability/VEX JSON file and parses it.
@@ -184,26 +185,57 @@ func Correlate(rep *Report, findings []Finding, g *graph.Graph) {
 		}
 	}
 
+	markSuppressed := func(f Finding) {
+		var ids []string
+		if f.PURL != "" {
+			if m, ok := g.PURLIndex[f.PURL]; ok {
+				ids = append(ids, m...)
+			} else if m, ok := byBasePURL[graph.StripPURLVersion(f.PURL)]; ok && !hasPURLVersion(f.PURL) {
+				ids = append(ids, m...)
+			}
+		}
+		if len(ids) == 0 && f.Package != "" {
+			if f.Version != "" {
+				ids = append(ids, byNameVer[strings.ToLower(f.Package)+"@"+f.Version]...)
+			} else if m, ok := g.NameIndex[f.Package]; ok {
+				ids = append(ids, m...)
+			}
+		}
+		if len(ids) == 0 {
+			return
+		}
+		if rep.SuppressedByPackageID == nil {
+			rep.SuppressedByPackageID = make(map[string]bool)
+		}
+		for _, id := range ids {
+			rep.SuppressedByPackageID[id] = true
+		}
+	}
+
 	matched := make(map[string][]Finding)
 	seenMatch := make(map[string]struct{})
 	for _, f := range findings {
 		if f.Status == "not_affected" || f.Status == "fixed" {
 			rep.SuppressedByVEX++
+			markSuppressed(f)
 			continue
 		}
 		if f.PURL != "" {
 			if _, sup := suppressedExactPURL[f.ID+"|"+stripPURLQualifiers(f.PURL)]; sup {
 				rep.SuppressedByVEX++
+				markSuppressed(f)
 				continue
 			}
 			if _, sup := suppressedBasePURL[f.ID+"|"+graph.StripPURLVersion(f.PURL)]; sup {
 				rep.SuppressedByVEX++
+				markSuppressed(f)
 				continue
 			}
 		}
 		if pkg := strings.ToLower(strings.TrimSpace(f.Package)); pkg != "" {
 			if _, sup := suppressedPkg[f.ID+"|"+pkg+"@"+f.Version]; sup {
 				rep.SuppressedByVEX++
+				markSuppressed(f)
 				continue
 			}
 		}
