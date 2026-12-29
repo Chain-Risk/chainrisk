@@ -2,6 +2,15 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v0.7.0 (2026-12-29)
+
+### Added
+- **`chainrisk policy check` & `chainrisk policy explain` subcommands** (`internal/cli/policy.go`, `cmd/chainrisk/main.go`): strictly validate `.chainrisk.json`, report effective scope/thresholds, list active vs expired waivers with reasons and expiry dates, support `--format=text|json` (`schemaVersion: "v1"`), and exit `3` when expired waivers exist with `--fail-on-expired`.
+- **SARIF v2.1.0 schema validation tests** (`internal/format/sarif_schema_test.go`): verify required `$schema`, `version`, `tool.driver`, `rules`, `ruleId` membership, valid `level`, sanitized `message.text`, `locations`, and 32-hex SHA-256 `partialFingerprints` across `inspect`, `blast`, and `diff`.
+- **`os.Root` symlink-swap race test** (`internal/safeout/race_test.go`): concurrent writer + symlink-swap test under `-race` confirming symlink targets are never overwritten.
+- **Initial Architecture Decision Records** (`docs/adr/0001-zero-deps-and-offline-core.md`, `0002-chainrisk-and-lens-separation.md`, `0003-schema-v1-and-exit-codes.md`) fulfilling Issue #3 (Phase 1 Architecture Consolidation).
+- Updated `bash`/`zsh`/`fish` shell completions for `policy check|explain` and `--fail-on-expired`.
+
 ## v0.6.0 (2026-12-29)
 
 ### Performance

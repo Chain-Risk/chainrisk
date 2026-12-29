@@ -67,6 +67,8 @@ A release formula template is maintained at [`packaging/homebrew/chainrisk.rb.tm
 | `chokepoints` | `chainrisk chokepoints [options] <file\|->` | Rank packages by total downstream impact descending (ties: direct impact desc, ID asc). |
 | `diff` | `chainrisk diff [options] <base\|-> <head\|->` | Compare added, removed, version-changed, and exact downstream impacted-component deltas across two SBOMs. |
 | `metrics` | `chainrisk metrics [options] <file\|->` | Display a terminal dashboard (or JSON/Markdown) with KPI cards, health grade (`A–F`), ecosystem & depth bar charts, quality bars, top chokepoints, vuln exposure, and developer insights. |
+| `policy check` | `chainrisk policy check [--fail-on-expired] [--format=text\|json] <file>` | Validate `.chainrisk.json` strictly and count active vs expired waivers (exit `3` on expired when `--fail-on-expired` is set). |
+| `policy explain` | `chainrisk policy explain [--format=text\|json] <file>` | Show effective scope, configured thresholds, active waivers with reasons/expiry dates, and expired waiver warnings. |
 | `completion` | `chainrisk completion <bash\|zsh\|fish>` | Output shell completion script. |
 | `version` | `chainrisk version [options]` | Print `chainrisk <Version> (commit: <Commit>, date: <Date>)`. |
 
