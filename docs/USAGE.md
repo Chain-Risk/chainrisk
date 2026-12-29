@@ -13,20 +13,28 @@ Complete technical guide for installing, verifying, configuring, and running `ch
 go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@latest
 
 # Or pin a specific release tag for reproducible CI builds
-go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v0.5.0
+go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v0.8.0
 ```
 
-> **Note:** `@latest` is Go's built-in module version query that automatically resolves to the newest semver release tag (e.g. `v0.5.0`).
+> **Note:** `@latest` is Go's built-in module version query that automatically resolves to the newest semver release tag (e.g. `v0.8.0`).
 
 ### Pre-built Binaries & Signature Verification
 
-Download archives for Linux, macOS, and Windows (`amd64` / `arm64`) from [GitHub Releases (Latest)](https://github.com/Chain-Risk/chainrisk/releases/latest), then verify with Cosign and SHA-256:
+Download archives for Linux, macOS, and Windows (`amd64` / `arm64`) from [GitHub Releases (Latest)](https://github.com/Chain-Risk/chainrisk/releases/latest), then verify with [`scripts/verify-release.sh`](../scripts/verify-release.sh) (keyless Cosign + SHA-256):
+
+```bash
+# Verify latest release checksums signature (or pass an explicit tag + archive)
+./scripts/verify-release.sh latest
+./scripts/verify-release.sh v0.8.0 ./chainrisk_0.8.0_linux_amd64.tar.gz
+```
+
+Or run `cosign` manually:
 
 ```bash
 cosign verify-blob \
   --certificate checksums.txt.pem \
   --signature checksums.txt.sig \
-  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v0.5.0" \
+  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v0.8.0" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   checksums.txt
 
@@ -36,11 +44,18 @@ sha256sum -c checksums.txt --ignore-missing
 ### Container Image (GHCR)
 
 ```bash
-# Latest release
+# Latest release (multi-tag: :latest, :0.8, :0.8.0)
+docker pull ghcr.io/chain-risk/chainrisk:latest
 docker run --rm -i ghcr.io/chain-risk/chainrisk:latest metrics - < sbom.json
 
-# Or pinned tag
-docker run --rm -i ghcr.io/chain-risk/chainrisk:v0.5.0 inspect - < sbom.json
+# Or pinned tag for reproducible CI
+docker run --rm -i ghcr.io/chain-risk/chainrisk:v0.8.0 inspect - < sbom.json
+```
+
+Inspect the published image digest & OCI labels before pinning:
+
+```bash
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/chain-risk/chainrisk:latest
 ```
 
 ### Build from Source
@@ -52,9 +67,13 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o chainrisk ./cmd/chainrisk
 ./chainrisk version
 ```
 
-### Homebrew (Formula Template)
+### Homebrew (Formula Template & Renderer)
 
-A release formula template is maintained at [`packaging/homebrew/chainrisk.rb.tmpl`](../packaging/homebrew/chainrisk.rb.tmpl). Substitute `{{VERSION}}` and platform SHA-256 values from `checksums.txt` when publishing to a tap.
+Render [`packaging/homebrew/chainrisk.rb.tmpl`](../packaging/homebrew/chainrisk.rb.tmpl) directly from a release's `checksums.txt` using [`scripts/render-homebrew-formula.sh`](../scripts/render-homebrew-formula.sh):
+
+```bash
+./scripts/render-homebrew-formula.sh v0.8.0 checksums.txt Formula/chainrisk.rb
+```
 
 ---
 
@@ -133,9 +152,9 @@ See [`examples/.chainrisk.json`](../examples/.chainrisk.json) for a ready-to-use
 ## GitHub Action
 
 ```yaml
-- uses: Chain-Risk/chainrisk@v0.5.0
+- uses: Chain-Risk/chainrisk@v0.8.0
   with:
-    version: latest # resolves to newest release tag before Cosign verification (or pin e.g. v0.5.0)
+    version: latest # resolves to newest release tag before Cosign verification (or pin e.g. v0.8.0)
     command: diff
     file: examples/base.cdx.json
     head-file: examples/head.cdx.json
