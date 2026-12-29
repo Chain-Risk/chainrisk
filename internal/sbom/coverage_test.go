@@ -38,10 +38,10 @@ func TestInputFormatsAndReaderPaths(t *testing.T) {
 	// Test forced format mismatch and XML rejection via reader.
 	po := DefaultParseOptions()
 	po.InputFormat = InputFormatCycloneDX
-	if _, err := ParseDocumentReader(strings.NewReader(spdx), po); err == nil {
+	if _, err = ParseDocumentReader(strings.NewReader(spdx), po); err == nil {
 		t.Fatal("expected format mismatch error")
 	}
-	if _, err := ParseDocumentReader(strings.NewReader("<bom/>"), DefaultParseOptions()); err == nil {
+	if _, err = ParseDocumentReader(strings.NewReader("<bom/>"), DefaultParseOptions()); err == nil {
 		t.Fatal("expected XML rejection")
 	}
 
