@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.6\",\"components\":[{\"bom-ref\":\"a\",\"name\":\"a\"}],\"dependencies\":[{\"ref\":\"a\",\"dependsOn\":[]}]}")

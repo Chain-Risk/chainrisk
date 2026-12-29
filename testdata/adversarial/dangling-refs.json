@@ -1,0 +1,30 @@
+{
+  "packages": [
+    {
+      "SPDXID": "a",
+      "name": "a"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "a",
+      "relatedSpdxElement": "NOASSERTION",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "a",
+      "relatedSpdxElement": "NONE",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "a",
+      "relatedSpdxElement": "DocumentRef-ext:SPDXRef-z",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "a",
+      "relatedSpdxElement": "SPDXRef-missing",
+      "relationshipType": "DEPENDS_ON"
+    }
+  ]
+}

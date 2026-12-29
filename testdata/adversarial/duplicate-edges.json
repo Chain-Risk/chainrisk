@@ -1,0 +1,39 @@
+{
+  "packages": [
+    {
+      "SPDXID": "a",
+      "name": "a"
+    },
+    {
+      "SPDXID": "b",
+      "name": "b"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "b",
+      "relatedSpdxElement": "a",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "b",
+      "relatedSpdxElement": "a",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "b",
+      "relatedSpdxElement": "a",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "b",
+      "relatedSpdxElement": "a",
+      "relationshipType": "DEPENDS_ON"
+    },
+    {
+      "spdxElementId": "b",
+      "relatedSpdxElement": "a",
+      "relationshipType": "DEPENDS_ON"
+    }
+  ]
+}

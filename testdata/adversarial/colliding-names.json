@@ -1,0 +1,25 @@
+{
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-dup-1",
+      "name": "common",
+      "versionInfo": "1.0.0"
+    },
+    {
+      "SPDXID": "SPDXRef-dup-2",
+      "name": "common",
+      "versionInfo": "2.0.0"
+    },
+    {
+      "SPDXID": "SPDXRef-app",
+      "name": "app"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-app",
+      "relatedSpdxElement": "SPDXRef-dup-1",
+      "relationshipType": "DEPENDS_ON"
+    }
+  ]
+}

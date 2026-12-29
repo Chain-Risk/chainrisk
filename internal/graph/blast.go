@@ -10,28 +10,164 @@ http://www.apache.org/licenses/LICENSE-2.0
 
 package graph
 
-func (g *Graph) BlastRadius(start string) []string {
-	visited := make(map[string]bool)
-	queue := []string{start}
-	result := []string{}
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
 
-	for len(queue) > 0 {
-		node := queue[0]
-		queue = queue[1:]
+	"github.com/Chain-Risk/chainrisk/internal/sbom"
+)
 
-		if visited[node] {
+// BlastOptions configures blast-radius traversal bounds.
+type BlastOptions struct {
+	MaxDepth int           // 0 means unlimited
+	MaxNodes int           // 0 uses DefaultMaxNodes
+	Timeout  time.Duration // 0 means no extra timeout beyond ctx
+}
+
+// ImpactEntry describes one downstream package impacted by the target.
+type ImpactEntry struct {
+	SPDXID       string   `json:"spdxId"`
+	Name         string   `json:"name"`
+	Version      string   `json:"version,omitempty"`
+	PURL         string   `json:"purl,omitempty"`
+	Depth        int      `json:"depth"`
+	Direct       bool     `json:"direct"`
+	ShortestPath []string `json:"shortestPath,omitempty"`
+}
+
+// BlastResult contains the target metadata, counts, and deterministically sorted impact list.
+type BlastResult struct {
+	TargetID        string        `json:"targetId"`
+	Target          sbom.Package  `json:"target"`
+	DirectCount     int           `json:"directCount"`
+	TransitiveCount int           `json:"transitiveCount"`
+	TotalDownstream int           `json:"totalDownstream"`
+	Impacted        []ImpactEntry `json:"impacted"`
+}
+
+// BlastRadius computes downstream packages impacted by targetID using an
+// iterative BFS with head cursor, mark-on-enqueue, depth/node/timeout limits,
+// shortest paths, and deterministic sorting (Depth ASC, SPDXID ASC).
+func (g *Graph) BlastRadius(ctx context.Context, targetID string, opts BlastOptions) (*BlastResult, error) {
+	if g == nil {
+		return nil, errors.New("cannot compute blast radius on nil graph")
+	}
+	targetPkg, ok := g.Packages[targetID]
+	if !ok {
+		return nil, &TargetNotFoundError{Target: targetID}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if opts.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
+		defer cancel()
+	}
+	maxNodes := opts.MaxNodes
+	if maxNodes <= 0 {
+		maxNodes = DefaultMaxNodes
+	}
+
+	visited := map[string]bool{targetID: true}
+	depth := map[string]int{targetID: 0}
+	parent := make(map[string]string)
+	queue := []string{targetID}
+	head := 0
+
+	impacted := make([]ImpactEntry, 0)
+	directCount := 0
+	transitiveCount := 0
+
+	for head < len(queue) {
+		if err := ctx.Err(); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return nil, fmt.Errorf("%w: blast radius timed out", ErrLimitExceeded)
+			}
+			return nil, err
+		}
+
+		node := queue[head]
+		head++
+
+		currDepth := depth[node]
+		if opts.MaxDepth > 0 && currDepth >= opts.MaxDepth {
 			continue
 		}
 
-		visited[node] = true
-		result = append(result, node)
-
 		for _, next := range g.Reverse[node] {
-			if !visited[next] {
-				queue = append(queue, next)
+			if visited[next] {
+				continue
 			}
+			if len(visited) >= maxNodes {
+				return nil, fmt.Errorf("%w: blast radius visited nodes exceeds max %d", ErrLimitExceeded, maxNodes)
+			}
+			visited[next] = true
+			nextDepth := currDepth + 1
+			depth[next] = nextDepth
+			parent[next] = node
+			queue = append(queue, next)
+
+			pkg := g.Packages[next]
+			var purl string
+			if purls := pkg.PURLs(); len(purls) > 0 {
+				purl = purls[0]
+			}
+			isDirect := nextDepth == 1
+			if isDirect {
+				directCount++
+			} else {
+				transitiveCount++
+			}
+			impacted = append(impacted, ImpactEntry{
+				SPDXID:       next,
+				Name:         pkg.Name,
+				Version:      pkg.VersionInfo,
+				PURL:         purl,
+				Depth:        nextDepth,
+				Direct:       isDirect,
+				ShortestPath: buildShortestPath(parent, targetID, next),
+			})
 		}
 	}
 
-	return result
+	sort.Slice(impacted, func(i, j int) bool {
+		if impacted[i].Depth != impacted[j].Depth {
+			return impacted[i].Depth < impacted[j].Depth
+		}
+		return impacted[i].SPDXID < impacted[j].SPDXID
+	})
+
+	return &BlastResult{
+		TargetID:        targetID,
+		Target:          targetPkg,
+		DirectCount:     directCount,
+		TransitiveCount: transitiveCount,
+		TotalDownstream: len(impacted),
+		Impacted:        impacted,
+	}, nil
+}
+
+func buildShortestPath(parent map[string]string, target, node string) []string {
+	var rev []string
+	curr := node
+	for {
+		rev = append(rev, curr)
+		if curr == target {
+			break
+		}
+		p, ok := parent[curr]
+		if !ok {
+			break
+		}
+		curr = p
+	}
+	path := make([]string, len(rev))
+	for i := range rev {
+		path[i] = rev[len(rev)-1-i]
+	}
+	return path
 }
