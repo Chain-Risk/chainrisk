@@ -17,7 +17,7 @@ jobs:
       id-token: write
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4 # pin via pinact
+        uses: actions/checkout@v7 # pin via pinact
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -35,7 +35,7 @@ jobs:
         uses: sigstore/cosign-installer@v3 # pin via pinact
 
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6 # pin via pinact
+        uses: goreleaser/goreleaser-action@v7 # pin via pinact
         with:
           version: "~> v2"
           args: release --clean
