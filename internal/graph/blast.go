@@ -73,13 +73,20 @@ func (g *Graph) BlastRadius(ctx context.Context, targetID string, opts BlastOpti
 		maxNodes = DefaultMaxNodes
 	}
 
-	visited := map[string]bool{targetID: true}
-	depth := map[string]int{targetID: 0}
-	parent := make(map[string]string)
-	queue := []string{targetID}
+	initCap := len(g.Reverse[targetID]) + 1
+	if initCap < 16 {
+		initCap = 16
+	}
+	visited := make(map[string]struct{}, initCap)
+	visited[targetID] = struct{}{}
+	depth := make(map[string]int, initCap)
+	depth[targetID] = 0
+	parent := make(map[string]string, initCap)
+	queue := make([]string, 1, initCap)
+	queue[0] = targetID
 	head := 0
 
-	impacted := make([]ImpactEntry, 0)
+	impacted := make([]ImpactEntry, 0, initCap)
 	directCount := 0
 	transitiveCount := 0
 
@@ -100,13 +107,13 @@ func (g *Graph) BlastRadius(ctx context.Context, targetID string, opts BlastOpti
 		}
 
 		for _, next := range g.Reverse[node] {
-			if visited[next] {
+			if _, seen := visited[next]; seen {
 				continue
 			}
 			if len(visited) >= maxNodes {
 				return nil, fmt.Errorf("%w: blast radius visited nodes exceeds max %d", ErrLimitExceeded, maxNodes)
 			}
-			visited[next] = true
+			visited[next] = struct{}{}
 			nextDepth := currDepth + 1
 			depth[next] = nextDepth
 			parent[next] = node
@@ -130,7 +137,7 @@ func (g *Graph) BlastRadius(ctx context.Context, targetID string, opts BlastOpti
 				PURL:         purl,
 				Depth:        nextDepth,
 				Direct:       isDirect,
-				ShortestPath: buildShortestPath(parent, targetID, next),
+				ShortestPath: buildShortestPath(parent, targetID, next, nextDepth),
 			})
 		}
 	}
@@ -152,23 +159,24 @@ func (g *Graph) BlastRadius(ctx context.Context, targetID string, opts BlastOpti
 	}, nil
 }
 
-func buildShortestPath(parent map[string]string, target, node string) []string {
-	var rev []string
+func buildShortestPath(parent map[string]string, target, node string, nodeDepth int) []string {
+	path := make([]string, nodeDepth+1)
 	curr := node
-	for {
-		rev = append(rev, curr)
+	idx := nodeDepth
+	for idx >= 0 {
+		path[idx] = curr
 		if curr == target {
-			break
+			if idx == 0 {
+				return path
+			}
+			return path[idx:]
 		}
 		p, ok := parent[curr]
 		if !ok {
-			break
+			return path[idx:]
 		}
 		curr = p
-	}
-	path := make([]string, len(rev))
-	for i := range rev {
-		path[i] = rev[len(rev)-1-i]
+		idx--
 	}
 	return path
 }
@@ -196,12 +204,18 @@ func (g *Graph) DownstreamCounts(ctx context.Context, targetID string, opts Blas
 		maxNodes = DefaultMaxNodes
 	}
 
-	visited := map[string]struct{}{targetID: {}}
+	initCap := len(g.Reverse[targetID]) + 1
+	if initCap < 16 {
+		initCap = 16
+	}
+	visited := make(map[string]struct{}, initCap)
+	visited[targetID] = struct{}{}
 	type qItem struct {
 		id    string
 		depth int
 	}
-	queue := []qItem{{id: targetID, depth: 0}}
+	queue := make([]qItem, 1, initCap)
+	queue[0] = qItem{id: targetID, depth: 0}
 	head := 0
 
 	for head < len(queue) {

@@ -2,6 +2,20 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v0.6.0 (2026-12-29)
+
+### Performance
+- **Single-allocation `ShortestPath` & pre-sized BFS maps** (`internal/graph/blast.go`): `buildShortestPath` now fills the path backwards in one allocation (eliminating intermediate slice regrowth). `BenchmarkDiamondBlast` (6,001 layered diamond nodes): **`41.8 ms → 24.6 ms` (-41.2%)**, **`24.0 MB → 9.5 MB` (-60.6%)**, **`46,554 → 6,146` allocs/op (-86.8%)**.
+- **Zero-allocation `EdgeKey` struct** (`internal/graph/graph.go`, `internal/graph/builder.go`): replaces per-edge `from+"\x00"+to` string concatenation with `EdgeKey{From, To}` and pre-sizes `PURLIndex`, `NameIndex`, and `seenEdges`.
+- Added `BenchmarkScale50kBuildGraph` (`50,000` nodes / `~100,000` edges builds in **`~316 ms` / `51.5 MB`**).
+
+### Fixed
+- **SPDX 3.0 `devToolOf` / `dev_tool_of` normalization** (`internal/sbom/spdx3.go`): maps to `DEV_TOOL_OF` so `--scope=dev` and `--scope=all` pick up SPDX 3.0 dev tool edges consistently.
+
+### Tests & Docs
+- Raised statement coverage across core packages (`internal/policy`: `67.9% → 94.3%`, `internal/format`: `65.5% → 92.2%`, `internal/vuln`: `65.1% → 87.8%`, `internal/safeout`: `71.4% → 76.2%`, `internal/sbom`: `72.6% → 74.7%`).
+- Documented the zero-`os/exec` shell-pipeline workflow for pairing `chainrisk` with `ChainRisk-Lens` in [`docs/USAGE.md`](docs/USAGE.md).
+
 ## v0.5.0 (2026-12-29)
 
 ### Added

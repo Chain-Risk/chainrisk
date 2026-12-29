@@ -113,13 +113,19 @@ type GraphDiagnostics struct {
 // Graph represents a deterministic dependency graph keyed by package SPDXID.
 // Adjacency[A] contains B when A depends on B.
 // Reverse[B] contains A when A depends on B (downstream impact direction).
+// EdgeKey uniquely identifies a directed edge (From -> To) without string concatenation.
+type EdgeKey struct {
+	From string
+	To   string
+}
+
 type Graph struct {
 	Packages    map[string]sbom.Package
 	Adjacency   map[string][]string
 	Reverse     map[string][]string
 	PURLIndex   map[string][]string
 	NameIndex   map[string][]string
-	EdgeTypes   map[string]string // keyed by from + "\x00" + to -> relationship type
+	EdgeTypes   map[EdgeKey]string
 	Diagnostics GraphDiagnostics
 }
 
@@ -128,7 +134,7 @@ func (g *Graph) EdgeType(from, to string) string {
 	if g == nil || g.EdgeTypes == nil {
 		return ""
 	}
-	return g.EdgeTypes[from+"\x00"+to]
+	return g.EdgeTypes[EdgeKey{From: from, To: to}]
 }
 
 // SortedIDs returns all package IDs in deterministic ascending order.

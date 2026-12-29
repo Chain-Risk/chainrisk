@@ -148,6 +148,23 @@ Supports `inspect`, `blast`, `chokepoints`, `diff`, and `metrics` on Linux, macO
 
 ---
 
+## Pairing with `ChainRisk-Lens` (Optional Local AI)
+
+`chainrisk` intentionally has **no `os/exec` calls and no HTTP clients** so it stays safe in air-gapped and strict CI environments. To get natural-language explanations on CycloneDX SBOMs, run [`ChainRisk-Lens`](https://github.com/Chain-Risk/ChainRisk-Lens) alongside `chainrisk`:
+
+```bash
+# 1. Deterministic metrics, blast radius, and scoring (offline, zero subprocesses)
+chainrisk metrics sbom.cdx.json --vuln-report=trivy.json
+chainrisk blast sbom.cdx.json --target=lodash --score --show-paths
+
+# 2. Optional evidence-validated explanation via local Ollama
+chainrisk-lens investigate sbom.cdx.json \
+  --target lodash \
+  --question "Which downstream services are impacted and what should we check first?"
+```
+
+---
+
 ## Shell Completions
 
 ```bash
