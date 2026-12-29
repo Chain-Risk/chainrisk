@@ -403,11 +403,14 @@ func renderMetricsText(m *graph.GraphMetrics, p palette) []byte {
 			}
 		}
 		for _, b := range m.DepthDistribution {
-			label := fmt.Sprintf("depth %d", b.Depth)
-			if b.Depth == 0 {
+			var label string
+			switch b.Depth {
+			case 0:
 				label = "depth 0 (root)"
-			} else if b.Depth == 1 {
+			case 1:
 				label = "depth 1 (direct)"
+			default:
+				label = fmt.Sprintf("depth %d", b.Depth)
 			}
 			bar := renderBar(float64(b.Count), float64(maxC), 22)
 			colored := p.cyan(bar)
