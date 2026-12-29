@@ -1,0 +1,57 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "ghcr.io/example/api:1.4.2",
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Image-api",
+      "name": "ghcr.io/example/api",
+      "versionInfo": "1.4.2"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-alpine-ssl",
+      "name": "libssl3",
+      "versionInfo": "3.3.2-r0",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:apk/alpine/libssl3@3.3.2-r0?arch=x86_64&distro=alpine-3.20"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-go-app",
+      "name": "api-server",
+      "versionInfo": "1.4.2",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:golang/github.com/example/api@v1.4.2"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-zlib",
+      "name": "zlib",
+      "versionInfo": "1.3.1-r2",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:apk/alpine/zlib@1.3.1-r2?arch=x86_64"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relatedSpdxElement": "SPDXRef-Image-api", "relationshipType": "DESCRIBES"},
+    {"spdxElementId": "SPDXRef-Image-api", "relatedSpdxElement": "SPDXRef-Package-go-app", "relationshipType": "CONTAINS"},
+    {"spdxElementId": "SPDXRef-Package-go-app", "relatedSpdxElement": "SPDXRef-Package-alpine-ssl", "relationshipType": "DYNAMIC_LINK"},
+    {"spdxElementId": "SPDXRef-Package-zlib", "relatedSpdxElement": "SPDXRef-Package-alpine-ssl", "relationshipType": "DEPENDENCY_OF"},
+    {"spdxElementId": "SPDXRef-Package-alpine-ssl", "relatedSpdxElement": "NOASSERTION", "relationshipType": "DEPENDS_ON"},
+    {"spdxElementId": "SPDXRef-Package-go-app", "relatedSpdxElement": "DocumentRef-base:SPDXRef-OS", "relationshipType": "DEPENDS_ON"}
+  ]
+}

@@ -38,10 +38,26 @@ func (g *Graph) Chokepoints(ctx context.Context, top int, opts BlastOptions) ([]
 	}
 	ids := g.SortedIDs()
 	out := make([]Chokepoint, 0, len(ids))
-	for _, id := range ids {
-		direct, transitive, total, err := g.DownstreamCounts(ctx, id, opts)
+	useFastPath := opts.MaxDepth == 0 && (opts.MaxNodes <= 0 || len(ids) <= opts.MaxNodes)
+	var fastCounts map[string]reachCounts
+	if useFastPath {
+		var err error
+		fastCounts, err = g.allDownstreamCounts(ctx, opts)
 		if err != nil {
 			return nil, err
+		}
+	}
+	for _, id := range ids {
+		var direct, transitive, total int
+		if useFastPath {
+			rc := fastCounts[id]
+			direct, transitive, total = rc.direct, rc.transitive, rc.total
+		} else {
+			var err error
+			direct, transitive, total, err = g.DownstreamCounts(ctx, id, opts)
+			if err != nil {
+				return nil, err
+			}
 		}
 		pkg := g.Packages[id]
 		var purl string

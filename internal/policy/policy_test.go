@@ -42,3 +42,25 @@ func TestParseAndActiveWaivers(t *testing.T) {
 		t.Errorf("expected unknown field error")
 	}
 }
+
+func TestLoadFileAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/.chainrisk.json"
+	if _, err := LoadFile(path); err == nil {
+		t.Errorf("expected missing file error")
+	}
+	bad := []string{
+		`{"minPurlCoverage": 150}`,
+		`{"ignore": [{"key": ""}]}`,
+		`{"ignore": [{"key": "a", "expires": "not-a-date"}]}`,
+		`{} {}`,
+	}
+	for _, b := range bad {
+		if _, err := ParseBytes([]byte(b)); err == nil {
+			t.Errorf("expected error for %s", b)
+		}
+	}
+	if _, err := ParseBytes([]byte(`{"ignore": [{"key": "a", "expires": "2027-01-01T00:00:00Z"}]}`)); err != nil {
+		t.Errorf("expected RFC3339 expiry to pass, got %v", err)
+	}
+}
