@@ -128,14 +128,33 @@ jobs:
           go test -fuzz=FuzzBuildAndBlast -fuzztime=10s ./internal/graph
           go test -fuzz=FuzzSanitizeTerminal -fuzztime=10s ./internal/sanitize
 
-  cross-platform:
-    name: Cross-Platform (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    if: matrix.os != 'macos-latest' || github.event_name == 'push'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
+  windows:
+    name: Cross-Platform (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet, test, and build
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go vet ./...
+          go test -cover ./...
+          go build -trimpath -ldflags="-s -w" ./...
+
+  macos:
+    name: Cross-Platform (macos-latest)
+    runs-on: macos-latest
+    if: github.event_name == 'push'
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
