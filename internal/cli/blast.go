@@ -80,10 +80,17 @@ func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Wri
 
 	if opts.Score {
 		scoreIn := graph.ScoreInput{DepthDecay: opts.DepthDecay}
+		intel, ierr := loadIntel(opts)
+		if ierr != nil {
+			return ierr
+		}
 		if vulns != nil {
 			if vs, ok := vulns.ByPackageID[res.TargetID]; ok {
 				scoreIn.MaxSeverity = vs.MaxSeverity
 				scoreIn.VulnCount = vs.Count
+				if intel != nil {
+					scoreIn.MaxEPSS, scoreIn.InKEV = intel.Lookup(vs.Findings)
+				}
 			} else if vulns.SuppressedByPackageID[res.TargetID] {
 				scoreIn.SuppressedByVEX = true
 			}
@@ -147,6 +154,12 @@ func RunBlast(file string, target string, stdin io.Reader, stdout, stderr io.Wri
 				p.riskColor(rs.Level, rs.Level))
 			_, _ = fmt.Fprintf(&buf, "  factors: weightedImpact=%.2f (decay=%.2f, avgLink=%.2f) · severity=%.2f",
 				rs.WeightedImpact, rs.DepthDecay, rs.AvgLinkWeight, rs.SeverityFactor)
+			if rs.EPSSScore > 0 {
+				_, _ = fmt.Fprintf(&buf, " · epss=%.3f", rs.EPSSScore)
+			}
+			if rs.InKEV {
+				_, _ = fmt.Fprint(&buf, " · CISA KEV")
+			}
 			if rs.SuppressedByVEX {
 				_, _ = fmt.Fprint(&buf, " · OpenVEX suppressed")
 			}

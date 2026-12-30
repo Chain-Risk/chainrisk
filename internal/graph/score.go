@@ -19,12 +19,14 @@ import (
 // shortest downstream propagation path.
 const DefaultDepthDecay = 0.7
 
-// ScoreInput supplies optional offline vulnerability and VEX context when
-// scoring a blast radius.
+// ScoreInput supplies optional offline vulnerability, VEX, EPSS, and KEV
+// context when scoring a blast radius.
 type ScoreInput struct {
 	MaxSeverity     string  // CRITICAL, HIGH, MEDIUM, MODERATE, LOW, or empty
 	VulnCount       int     // Active (non-VEX-suppressed) vulnerability findings on target
 	SuppressedByVEX bool    // True when all findings on target are suppressed via OpenVEX
+	MaxEPSS         float64 // Optional FIRST EPSS score in [0, 1]
+	InKEV           bool    // Optional CISA KEV active-exploitation indicator
 	DepthDecay      float64 // Defaults to DefaultDepthDecay when <= 0 or > 1
 }
 
@@ -38,6 +40,9 @@ type RiskScore struct {
 	AvgLinkWeight   float64 `json:"avgLinkWeight"`
 	AvgDepthDecay   float64 `json:"avgDepthDecay"`
 	SeverityFactor  float64 `json:"severityFactor"`
+	EPSSScore       float64 `json:"epssScore,omitempty"`
+	InKEV           bool    `json:"inKev,omitempty"`
+	ExploitBoost    float64 `json:"exploitBoost,omitempty"`
 	MaxSeverity     string  `json:"maxSeverity,omitempty"`
 	VulnCount       int     `json:"vulnCount,omitempty"`
 	SuppressedByVEX bool    `json:"suppressedByVex,omitempty"`
@@ -99,7 +104,7 @@ func RiskLevel(score float64) string {
 
 // ComputeRiskScore computes a deterministic offline reachability risk score
 // for res using depth decay, edge link-type weights along each shortest path,
-// vulnerability severity, and OpenVEX suppression.
+// vulnerability severity, optional EPSS/KEV signals, and OpenVEX suppression.
 func (g *Graph) ComputeRiskScore(res *BlastResult, input ScoreInput) *RiskScore {
 	if res == nil {
 		return nil
@@ -141,7 +146,25 @@ func (g *Graph) ComputeRiskScore(res *BlastResult, input ScoreInput) *RiskScore 
 		impactFactor = 1.0 - math.Exp(-weightedSum/4.0)
 	}
 
-	score := round1(100.0 * impactFactor * sevFactor)
+	// Optional offline exploit-likelihood multiplier (capped at 1.4x, disabled when VEX-suppressed).
+	exploitBoost := 1.0
+	if sevFactor > 0 {
+		if input.MaxEPSS > 0 {
+			e := input.MaxEPSS
+			if e > 1 {
+				e = 1
+			}
+			exploitBoost += 0.25 * e
+		}
+		if input.InKEV {
+			exploitBoost += 0.2
+		}
+		if exploitBoost > 1.4 {
+			exploitBoost = 1.4
+		}
+	}
+
+	score := round1(100.0 * impactFactor * sevFactor * exploitBoost)
 	if score < 0 {
 		score = 0
 	}
@@ -157,11 +180,14 @@ func (g *Graph) ComputeRiskScore(res *BlastResult, input ScoreInput) *RiskScore 
 		AvgLinkWeight:   round3(avgLink),
 		AvgDepthDecay:   round3(avgDecay),
 		SeverityFactor:  round2(sevFactor),
+		EPSSScore:       round3(input.MaxEPSS),
+		InKEV:           input.InKEV,
+		ExploitBoost:    round2(exploitBoost),
 		MaxSeverity:     strings.ToUpper(strings.TrimSpace(input.MaxSeverity)),
 		VulnCount:       input.VulnCount,
 		SuppressedByVEX: input.SuppressedByVEX,
 		DepthDecay:      decay,
-		Formula:         "100 * (1 - exp(-weightedImpact / 4)) * severityFactor",
+		Formula:         "min(100, 100 * (1 - exp(-weightedImpact / 4)) * severityFactor * exploitBoost)",
 	}
 }
 

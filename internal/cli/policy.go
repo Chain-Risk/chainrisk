@@ -97,8 +97,14 @@ func RunPolicy(mode string, path string, stdout, stderr io.Writer, opts Options,
 	if cfg.FailOnDangling != nil {
 		thresholds["failOnDangling"] = *cfg.FailOnDangling
 	}
+	if cfg.FailOnCopyleft != nil {
+		thresholds["failOnCopyleft"] = *cfg.FailOnCopyleft
+	}
 	if cfg.MinPURLCoverage != nil {
 		thresholds["minPurlCoverage"] = *cfg.MinPURLCoverage
+	}
+	if cfg.Extends != "" {
+		thresholds["extends"] = cfg.Extends
 	}
 
 	policyFailed := failOnExpired && len(expiredList) > 0

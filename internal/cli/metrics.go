@@ -149,6 +149,10 @@ func RunMetrics(file string, stdin io.Reader, stdout, stderr io.Writer, opts Opt
 	if err != nil {
 		return err
 	}
+	intel, err := loadIntel(opts)
+	if err != nil {
+		return err
+	}
 
 	top := opts.Top
 	if top <= 0 {
@@ -164,7 +168,7 @@ func RunMetrics(file string, stdin io.Reader, stdout, stderr io.Writer, opts Opt
 		return wrapSanitizedErr(err)
 	}
 	if vulns != nil {
-		m.Vulns = buildVulnMetrics(g, vulns, top, blastOpts, opts.DepthDecay)
+		m.Vulns = buildVulnMetrics(g, vulns, intel, top, blastOpts, opts.DepthDecay)
 		m.Insights = appendVulnInsights(m.Insights, m.Vulns)
 	}
 
@@ -190,10 +194,16 @@ func RunMetrics(file string, stdin io.Reader, stdout, stderr io.Writer, opts Opt
 	if err != nil {
 		return wrapSanitizedErr(err)
 	}
-	return writeOutput(stdout, out, opts)
+	if err := writeOutput(stdout, out, opts); err != nil {
+		return err
+	}
+	if opts.FailOnCopyleft && m.CopyleftCount > 0 {
+		return wrapSanitizedErr(fmt.Errorf("%w: detected %d copyleft-licensed package(s)", ErrPolicyFailed, m.CopyleftCount))
+	}
+	return nil
 }
 
-func buildVulnMetrics(g *graph.Graph, rep *vuln.Report, top int, blastOpts graph.BlastOptions, decay float64) *graph.VulnMetrics {
+func buildVulnMetrics(g *graph.Graph, rep *vuln.Report, intel *vuln.Intel, top int, blastOpts graph.BlastOptions, decay float64) *graph.VulnMetrics {
 	reachable := g.ReachableFromRoots()
 	vm := &graph.VulnMetrics{
 		Source:          rep.Source,
@@ -223,9 +233,12 @@ func buildVulnMetrics(g *graph.Graph, rep *vuln.Report, top int, blastOpts graph
 		if err != nil {
 			continue
 		}
+		maxEPSS, inKEV := intel.Lookup(vs.Findings)
 		rs := g.ComputeRiskScore(blastRes, graph.ScoreInput{
 			MaxSeverity: vs.MaxSeverity,
 			VulnCount:   vs.Count,
+			MaxEPSS:     maxEPSS,
+			InKEV:       inKEV,
 			DepthDecay:  decay,
 		})
 		pkg := g.Packages[id]
@@ -391,6 +404,23 @@ func renderMetricsText(m *graph.GraphMetrics, p palette) []byte {
 			bar := p.cyan(renderBar(float64(eco.Count), float64(maxC), 22))
 			_, _ = fmt.Fprintf(&buf, "  %s  %s  %4d (%4.1f%%)\n", padRightRunes(label, 18), bar, eco.Count, eco.Pct)
 		}
+	}
+
+	// License Breakdown
+	if len(m.Licenses) > 0 {
+		writeMetricsSection(&buf, p, "LICENSE BREAKDOWN")
+		maxC := m.Licenses[0].Count
+		limit := min(len(m.Licenses), 6)
+		for _, lic := range m.Licenses[:limit] {
+			label := truncateRunes(sanitize.Terminal(lic.Name), 16)
+			bar := renderBar(float64(lic.Count), float64(maxC), 22)
+			colored := p.green(bar)
+			if graph.IsCopyleftLicense(lic.Name) {
+				colored = p.yellow(bar)
+			}
+			_, _ = fmt.Fprintf(&buf, "  %s  %s  %4d (%4.1f%%)\n", padRightRunes(label, 18), colored, lic.Count, lic.Pct)
+		}
+		_, _ = fmt.Fprintf(&buf, "  %s\n", p.dim(fmt.Sprintf("License Coverage: %.1f%%  ·  Copyleft Packages: %d", m.LicenseCoveragePct, m.CopyleftCount)))
 	}
 
 	// Depth Distribution

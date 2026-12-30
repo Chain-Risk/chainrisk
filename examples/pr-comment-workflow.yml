@@ -1,0 +1,39 @@
+name: ChainRisk PR Comment
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  chainrisk-pr-comment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install ChainRisk (latest)
+        run: go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@latest
+
+      - name: Generate Markdown diff, metrics, and Mermaid diagram
+        run: |
+          {
+            echo "## ChainRisk Impact Summary"
+            echo ""
+            chainrisk diff examples/base.cdx.json examples/head.cdx.json --format=markdown
+            echo ""
+            chainrisk metrics examples/head.cdx.json --format=markdown
+            echo ""
+            echo "### Blast Radius Diagram (\`lodash\`)"
+            echo ""
+            echo '```mermaid'
+            chainrisk blast examples/head.cdx.json --target=lodash --format=mermaid
+            echo '```'
+          } > chainrisk-comment.md
+
+      - name: Post sticky PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file chainrisk-comment.md

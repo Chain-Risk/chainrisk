@@ -298,6 +298,7 @@ func (p *cdxParser) readComponentObject(dec *json.Decoder, depth int, isRoot boo
 
 	var bomRef, group, name, version, purl, scope string
 	var nestedIDs []string
+	var licenses []string
 	// Reserve slot so parent appears before nested children deterministically.
 	idx := len(p.doc.Packages)
 	p.doc.Packages = append(p.doc.Packages, Package{})
@@ -345,6 +346,14 @@ func (p *cdxParser) readComponentObject(dec *json.Decoder, depth int, isRoot boo
 				return "", false, err
 			}
 			scope = s
+		case "licenses":
+			lics, err := p.readCDXLicenses(dec, depth+1)
+			if err != nil {
+				return "", false, err
+			}
+			for _, l := range lics {
+				licenses = appendUnique(licenses, l)
+			}
 		case "components":
 			children, err := p.readComponents(dec, depth+1)
 			if err != nil {
@@ -396,6 +405,7 @@ func (p *cdxParser) readComponentObject(dec *json.Decoder, depth int, isRoot boo
 		Name:        name,
 		VersionInfo: version,
 		Scope:       scope,
+		Licenses:    licenses,
 	}
 	if purl != "" {
 		pkg.ExternalRefs = []ExternalRef{{
@@ -406,6 +416,96 @@ func (p *cdxParser) readComponentObject(dec *json.Decoder, depth int, isRoot boo
 	}
 	p.doc.Packages[idx] = pkg
 	return bomRef, true, nil
+}
+
+func (p *cdxParser) readCDXLicenses(dec *json.Decoder, depth int) ([]string, error) {
+	if depth > p.opts.MaxDepth {
+		return nil, limitError("JSON nesting depth exceeds max %d", p.opts.MaxDepth)
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	if tok == nil {
+		return nil, nil
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '[' {
+		return nil, errors.New("CycloneDX licenses must be an array")
+	}
+	var out []string
+	for dec.More() {
+		if err := expectDelim(dec, '{'); err != nil {
+			return nil, err
+		}
+		seen := make(map[string]struct{})
+		for dec.More() {
+			key, err := nextObjectKey(dec, seen)
+			if err != nil {
+				return nil, err
+			}
+			switch key {
+			case "expression":
+				s, err := readString(dec, p.opts.MaxIdentityStringLen, "expression")
+				if err != nil {
+					return nil, err
+				}
+				if isUsefulLicense(s) {
+					out = appendUnique(out, s)
+				}
+			case "license":
+				licTok, err := dec.Token()
+				if err != nil {
+					return nil, err
+				}
+				if licTok == nil {
+					continue
+				}
+				if d, ok := licTok.(json.Delim); !ok || d != '{' {
+					return nil, errors.New("CycloneDX license must be an object")
+				}
+				var id, name string
+				lseen := make(map[string]struct{})
+				for dec.More() {
+					lkey, err := nextObjectKey(dec, lseen)
+					if err != nil {
+						return nil, err
+					}
+					switch lkey {
+					case "id":
+						id, err = readString(dec, p.opts.MaxIdentityStringLen, "id")
+						if err != nil {
+							return nil, err
+						}
+					case "name":
+						name, err = readString(dec, p.opts.MaxIdentityStringLen, "name")
+						if err != nil {
+							return nil, err
+						}
+					default:
+						if err := skipValue(dec, p.opts, depth+2); err != nil {
+							return nil, err
+						}
+					}
+				}
+				if err := expectDelim(dec, '}'); err != nil {
+					return nil, err
+				}
+				if isUsefulLicense(id) {
+					out = appendUnique(out, id)
+				} else if isUsefulLicense(name) {
+					out = appendUnique(out, name)
+				}
+			default:
+				if err := skipValue(dec, p.opts, depth+1); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if err := expectDelim(dec, '}'); err != nil {
+			return nil, err
+		}
+	}
+	return out, expectDelim(dec, ']')
 }
 
 func (p *cdxParser) readDependencies(dec *json.Decoder, depth int) error {

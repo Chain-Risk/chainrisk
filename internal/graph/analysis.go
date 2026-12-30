@@ -124,7 +124,7 @@ type DiffResult struct {
 	Warnings      []string         `json:"warnings,omitempty"`
 }
 
-const maxSetDiffNodes = 5000
+const maxSetDiffNodes = 50_000
 
 // DiffGraphs compares downstream impact between base and head graphs.
 // Packages are matched by versionless PURL, then group/name (or name), then SPDXID,

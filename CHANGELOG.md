@@ -2,6 +2,18 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v1.2.0 (2026-12-30)
+
+### Added
+- **SPDX & CycloneDX license IR + copyleft detection** (`internal/sbom/model.go`, `parser.go`, `cyclonedx.go`, `internal/graph/metrics.go`): parses `licenseConcluded`/`licenseDeclared` (SPDX 2.3) and `licenses[]` (`expression`, `license.id`, `license.name` in CycloneDX), flags `AGPL`/`GPL`/`LGPL`/`SSPL`/`CPL`/`CDDL`/`EPL`/`MPL`, renders a **LICENSE BREAKDOWN** chart in `chainrisk metrics` (text & Markdown), and adds `--fail-on-copyleft` / `failOnCopyleft`.
+- **Offline EPSS & CISA KEV enrichment** (`internal/vuln/intel.go`, `internal/graph/score.go`, `--epss`, `--kev`): loads local FIRST EPSS CSV/JSON and CISA KEV JSON snapshots with zero network access to boost `blast --score` and `metrics` risk scores (capped at `1.4x`, always overridden to `0` by OpenVEX suppression).
+- **Fleet / multi-SBOM mode (`chainrisk fleet <file|dir>...`)** (`internal/cli/fleet.go`): analyzes multiple microservice SBOMs in one pass and ranks shared dependencies hitting multiple services (`text`, `json`, `markdown`).
+- **Policy profiles (`"extends": "strict" | "balanced" | "audit-only"`)** in `internal/policy/policy.go` (explicit fields override profile defaults).
+- **Raised `diff` set-delta node cap** from `5,000` → `50,000` nodes (`internal/graph/analysis.go`).
+- **Keyless Cosign signing for GHCR container images** (`.github/workflows/docker.yml`, SHA-pinned `sigstore/cosign-installer@v3.8.2`).
+- **Newcomer guide & PR comment helper:** [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) (linked prominently from `README.md`) and [`examples/pr-comment-workflow.yml`](examples/pr-comment-workflow.yml).
+- **Tests added:** `internal/sbom/v12_test.go`, `internal/vuln/intel_test.go`, `internal/graph/v12_test.go`, `internal/policy/v12_test.go`, `internal/cli/v12_test.go`.
+
 ## v1.0.0 (2026-12-30) — Production GA
 
 ### Highlights & Verification

@@ -442,6 +442,14 @@ func readPackage(dec *json.Decoder, opts ParseOptions, depth int) (Package, erro
 				return Package{}, err
 			}
 			pkg.VersionInfo = s
+		case "licenseConcluded", "licenseDeclared":
+			s, err := readString(dec, opts.MaxIdentityStringLen, key)
+			if err != nil {
+				return Package{}, err
+			}
+			if isUsefulLicense(s) {
+				pkg.Licenses = appendUnique(pkg.Licenses, s)
+			}
 		case "externalRefs":
 			refs, err := readExternalRefs(dec, opts, depth+1)
 			if err != nil {
@@ -458,6 +466,22 @@ func readPackage(dec *json.Decoder, opts ParseOptions, depth int) (Package, erro
 		return Package{}, err
 	}
 	return pkg, nil
+}
+
+func isUsefulLicense(s string) bool {
+	if s == "" || s == "NOASSERTION" || s == "NONE" {
+		return false
+	}
+	return true
+}
+
+func appendUnique(list []string, val string) []string {
+	for _, existing := range list {
+		if existing == val {
+			return list
+		}
+	}
+	return append(list, val)
 }
 
 func readExternalRefs(dec *json.Decoder, opts ParseOptions, depth int) ([]ExternalRef, error) {
