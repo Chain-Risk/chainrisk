@@ -2,6 +2,14 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v0.8.0 (2026-12-29)
+
+### Added
+- **Cosign + SHA-256 release verification script** ([`scripts/verify-release.sh`](scripts/verify-release.sh)): supports `latest` or pinned `vX.Y.Z` tags, verifies the GitHub OIDC keyless Cosign signature on `checksums.txt`, and checks local archive SHA-256 digests.
+- **Homebrew formula renderer** ([`scripts/render-homebrew-formula.sh`](scripts/render-homebrew-formula.sh)): validates all 4 platform SHA-256 digests from `checksums.txt` and renders [`packaging/homebrew/chainrisk.rb.tmpl`](packaging/homebrew/chainrisk.rb.tmpl).
+- **GHCR digest inspection & packaging docs** in [`docs/USAGE.md`](docs/USAGE.md).
+- Expanded tests for `cmd/chainrisk` (`v08_test.go`), `internal/sbom` (`v08_test.go`), and `internal/safeout` (`v08_test.go`).
+
 ## v0.7.0 (2026-12-29)
 
 ### Added
