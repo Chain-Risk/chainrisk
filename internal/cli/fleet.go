@@ -126,13 +126,13 @@ func RunFleet(inputs []string, stdout, stderr io.Writer, opts Options) error {
 			HealthScore:   m.HealthScore,
 		})
 
-		cps, err := g.Chokepoints(context.Background(), 0, graph.BlastOptions{
+		cps, cpErr := g.Chokepoints(context.Background(), 0, graph.BlastOptions{
 			MaxDepth: opts.MaxDepth,
 			MaxNodes: opts.MaxNodes,
 			Timeout:  opts.Timeout,
 		})
-		if err != nil {
-			return wrapSanitizedErr(fmt.Errorf("%s: %w", f, err))
+		if cpErr != nil {
+			return wrapSanitizedErr(fmt.Errorf("%s: %w", f, cpErr))
 		}
 		for _, cp := range cps {
 			key := graph.CanonicalPackageKey(g.Packages[cp.SPDXID])
