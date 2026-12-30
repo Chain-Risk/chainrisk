@@ -1,5 +1,5 @@
 name: "ChainRisk SBOM Blast-Radius Analysis"
-description: "Offline SPDX 2.3 and CycloneDX 1.5-1.7 JSON blast-radius, chokepoint, and diff analyzer."
+description: "Offline SBOM blast-radius, fleet, license/copyleft, EPSS/KEV risk scoring, and PR diff analyzer (zero deps)."
 author: "Chain-Risk"
 
 branding:
@@ -8,15 +8,15 @@ branding:
 
 inputs:
   version:
-    description: "ChainRisk release tag (e.g. v0.5.0) or 'latest'"
+    description: "ChainRisk release tag (e.g. v1.2.0) or 'latest'"
     required: false
     default: "latest"
   command:
-    description: "Subcommand to run: inspect, blast, chokepoints, diff, or metrics"
+    description: "Subcommand to run: inspect, blast, chokepoints, diff, metrics, or fleet"
     required: true
     default: "blast"
   file:
-    description: "Primary SBOM file path (or base file for diff)"
+    description: "Primary SBOM file or directory path (or base file for diff)"
     required: true
   head-file:
     description: "Head SBOM file path (required when command is diff)"
@@ -46,6 +46,10 @@ inputs:
     description: "Exit 3 when diff new/increased high-impact >= N (optional)"
     required: false
     default: ""
+  fail-on-copyleft:
+    description: "Exit 3 when copyleft licenses are detected in metrics ('true' or 'false')"
+    required: false
+    default: "false"
   verify-cosign:
     description: "Verify checksums.txt keyless Cosign signature ('true' or 'false')"
     required: false
@@ -56,6 +60,14 @@ inputs:
     default: ""
   vuln-report:
     description: "Optional path to offline Trivy/Grype/OSV/OpenVEX JSON report"
+    required: false
+    default: ""
+  epss:
+    description: "Optional path to offline FIRST EPSS CSV or JSON snapshot"
+    required: false
+    default: ""
+  kev:
+    description: "Optional path to offline CISA KEV JSON catalog"
     required: false
     default: ""
   include-contains:
@@ -147,12 +159,17 @@ runs:
         CR_FAIL_ON_NEW_HIGH: ${{ inputs.fail-on-new-high-impact }}
         CR_POLICY: ${{ inputs.policy }}
         CR_VULN_REPORT: ${{ inputs.vuln-report }}
+        CR_EPSS: ${{ inputs.epss }}
+        CR_KEV: ${{ inputs.kev }}
+        CR_FAIL_ON_COPYLEFT: ${{ inputs.fail-on-copyleft }}
         CR_INCLUDE_CONTAINS: ${{ inputs.include-contains }}
       run: |
         set +e
         args=("$CR_CMD" "--scope=${CR_SCOPE}" "--format=${CR_FORMAT}")
         [ -n "$CR_POLICY" ] && args+=("--policy=${CR_POLICY}")
         [ -n "$CR_VULN_REPORT" ] && args+=("--vuln-report=${CR_VULN_REPORT}")
+        [ -n "$CR_EPSS" ] && args+=("--epss=${CR_EPSS}")
+        [ -n "$CR_KEV" ] && args+=("--kev=${CR_KEV}")
         [ "$CR_INCLUDE_CONTAINS" = "true" ] && args+=("--include-contains")
         if [ -n "$CR_SARIF_OUTPUT" ] && [ "$CR_FORMAT" = "sarif" ]; then
           args+=("--output=${CR_SARIF_OUTPUT}")
@@ -167,7 +184,11 @@ runs:
             [ -n "$CR_FAIL_ON_NEW_HIGH" ] && args+=("--fail-on-new-high-impact=${CR_FAIL_ON_NEW_HIGH}")
             args+=("--" "$CR_FILE" "$CR_HEAD_FILE")
             ;;
-          inspect|chokepoints|metrics)
+          metrics)
+            [ "$CR_FAIL_ON_COPYLEFT" = "true" ] && args+=("--fail-on-copyleft")
+            args+=("--" "$CR_FILE")
+            ;;
+          inspect|chokepoints|fleet)
             args+=("--" "$CR_FILE")
             ;;
           *)
