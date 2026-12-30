@@ -1,6 +1,6 @@
-# Stability & Compatibility Guarantees (`v1` Freeze)
+# Stability & Compatibility Guarantees (`v1.0.0` GA)
 
-Starting with **`v0.9.0` (Release Candidate)**, `chainrisk` commits to the following compatibility contract for `v1.x`:
+As of **`v1.0.0` (Production GA)**, `chainrisk` enforces the following compatibility contract for all `v1.x` releases. Releases are published on a **weekly Wednesday schedule** (plus urgent security fixes as needed).
 
 ## 1. JSON Output Schema (`schemaVersion: "v1"`)
 - Every JSON-producing command (`inspect`, `blast`, `chokepoints`, `diff`, `metrics`, `policy check`, `policy explain`) emits `"schemaVersion": "v1"` and `"command": "<name>"`.

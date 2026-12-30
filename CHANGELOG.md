@@ -2,6 +2,19 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v1.0.0 (2026-12-30) — Production GA
+
+### Highlights & Verification
+- **First stable GA release:** locks CLI commands (`inspect`/`sbom-info`, `blast`, `chokepoints`, `diff`, `metrics`, `policy check|explain`, `completion`, `version`), exit codes `0–4`, SARIF v2.1.0 with SHA-256 `partialFingerprints`, and JSON `schemaVersion: "v1"` (see [`docs/STABILITY.md`](docs/STABILITY.md)).
+- **Full pre-release audit passed:**
+  - Zero external Go runtime dependencies (`go.sum` empty; `depguard` enforced), zero `os/exec` calls, zero `net/http` clients.
+  - All 7 CI jobs passed on `main` (including `Cross-Platform (macos-latest)`, `Cross-Platform (windows-latest)`, `End-to-End Smoke & Scripts`, `Lint (golangci-lint)`, `Vulnerability Scan (govulncheck)`, `Test, Vet and Build`, and `Fuzz Smoke Test`).
+  - Static `CGO_ENABLED=0` cross-compiles verified across `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`, `windows/amd64`, and `windows/arm64`.
+  - End-to-end binary checks confirmed all documented formats (`text`, `json`, `sarif`, `mermaid`, `markdown`, `dot`), shell completions (`bash`, `zsh`, `fish`), real-world fixtures, and exit codes `0`, `1`, `2`, `3`, `4`.
+  - `examples/github-workflow.yml` aligned to `Chain-Risk/chainrisk@v1.0.0`.
+- **Architecture consolidation (Issue #3):** documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and ADRs [`0001`](docs/adr/0001-zero-deps-and-offline-core.md), [`0002`](docs/adr/0002-chainrisk-and-lens-separation.md), and [`0003`](docs/adr/0003-schema-v1-and-exit-codes.md).
+- **Release cadence:** ongoing releases move to a **weekly Wednesday schedule** (with `@latest`, `:latest`, and `/releases/latest` always tracking the newest release).
+
 ## v0.9.0 (2026-12-30) — Release Candidate
 
 ### Added
