@@ -119,3 +119,64 @@ jobs:
           go test -fuzz=FuzzParseDocument -fuzztime=10s ./internal/sbom
           go test -fuzz=FuzzBuildAndBlast -fuzztime=10s ./internal/graph
           go test -fuzz=FuzzSanitizeTerminal -fuzztime=10s ./internal/sanitize
+
+  cross-platform:
+    name: Cross-Platform (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet, test, and build
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go vet ./...
+          go test -cover ./...
+          go build -trimpath -ldflags="-s -w" ./...
+
+  smoke-e2e:
+    name: End-to-End Smoke & Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify invariants, scripts, and real-world corpus CLI
+        run: |
+          set -euo pipefail
+          test ! -s go.sum
+          ! grep -rn '"os/exec"' cmd internal
+          ! grep -rn '"net/http"' cmd internal
+          bash -n scripts/*.sh
+          go build -o "$RUNNER_TEMP/chainrisk" ./cmd/chainrisk
+          "$RUNNER_TEMP/chainrisk" version
+          "$RUNNER_TEMP/chainrisk" inspect testdata/realworld/syft-spdx-2.3.json --format=json >/dev/null
+          "$RUNNER_TEMP/chainrisk" inspect testdata/realworld/trivy-cdx-1.5.json --format=json >/dev/null
+          "$RUNNER_TEMP/chainrisk" metrics examples/base.cdx.json --vuln-report=examples/trivy-vuln-report.json --no-color >/dev/null
+          "$RUNNER_TEMP/chainrisk" blast examples/base.cdx.json --target=lodash --vuln-report=examples/trivy-vuln-report.json --score --show-paths --no-color >/dev/null
+          "$RUNNER_TEMP/chainrisk" chokepoints examples/head.cdx.json --top=5 --format=markdown >/dev/null
+          "$RUNNER_TEMP/chainrisk" diff examples/base.cdx.json examples/head.cdx.json --format=sarif >/dev/null
+          "$RUNNER_TEMP/chainrisk" policy check examples/.chainrisk.json --no-color
+          "$RUNNER_TEMP/chainrisk" policy explain examples/.chainrisk.json --format=json >/dev/null
+
