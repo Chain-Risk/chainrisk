@@ -95,23 +95,23 @@ func RunFleet(inputs []string, stdout, stderr io.Writer, opts Options) error {
 	services := make([]FleetService, 0, len(files))
 
 	for _, f := range files {
-		doc, err := loadSBOM(f, nil, opts)
-		if err != nil {
-			return wrapParseErr(f, err)
+		doc, loadErr := loadSBOM(f, nil, opts)
+		if loadErr != nil {
+			return wrapParseErr(f, loadErr)
 		}
-		g, err := graph.BuildGraph(doc, buildOpts)
-		if err != nil {
-			return wrapSanitizedErr(fmt.Errorf("%s: %w", f, err))
+		g, buildErr := graph.BuildGraph(doc, buildOpts)
+		if buildErr != nil {
+			return wrapSanitizedErr(fmt.Errorf("%s: %w", f, buildErr))
 		}
 		writeWarnings(stderr, g.Diagnostics.Warnings, opts.Quiet)
 
-		m, err := g.ComputeMetrics(context.Background(), 5, graph.BlastOptions{
+		m, metricsErr := g.ComputeMetrics(context.Background(), 5, graph.BlastOptions{
 			MaxDepth: opts.MaxDepth,
 			MaxNodes: opts.MaxNodes,
 			Timeout:  opts.Timeout,
 		})
-		if err != nil {
-			return wrapSanitizedErr(fmt.Errorf("%s: %w", f, err))
+		if metricsErr != nil {
+			return wrapSanitizedErr(fmt.Errorf("%s: %w", f, metricsErr))
 		}
 
 		label := filepath.Base(f)

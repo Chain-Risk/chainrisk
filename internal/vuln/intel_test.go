@@ -29,7 +29,7 @@ func TestLoadEPSSAndKEVOffline(t *testing.T) {
 	}
 
 	epssJSON := filepath.Join(dir, "epss.json")
-	if err := os.WriteFile(epssJSON, []byte(`{"data":[{"cve":"cve-2024-0001","epss":"0.75"}]}`), 0o600); err != nil {
+	if err = os.WriteFile(epssJSON, []byte(`{"data":[{"cve":"cve-2024-0001","epss":"0.75"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	epss2, err := LoadEPSSFile(epssJSON, 0)
@@ -38,7 +38,7 @@ func TestLoadEPSSAndKEVOffline(t *testing.T) {
 	}
 
 	epssFlat := filepath.Join(dir, "epss-flat.json")
-	if err := os.WriteFile(epssFlat, []byte(`{"CVE-2025-1111":0.4}`), 0o600); err != nil {
+	if err = os.WriteFile(epssFlat, []byte(`{"CVE-2025-1111":0.4}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	epss3, err := LoadEPSSFile(epssFlat, 0)
@@ -47,7 +47,7 @@ func TestLoadEPSSAndKEVOffline(t *testing.T) {
 	}
 
 	kevFile := filepath.Join(dir, "kev.json")
-	if err := os.WriteFile(kevFile, []byte(`{"vulnerabilities":[{"cveID":"CVE-2021-23337"}]}`), 0o600); err != nil {
+	if err = os.WriteFile(kevFile, []byte(`{"vulnerabilities":[{"cveID":"CVE-2021-23337"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	kev, err := LoadKEVFile(kevFile, 0)
@@ -56,7 +56,7 @@ func TestLoadEPSSAndKEVOffline(t *testing.T) {
 	}
 
 	kevArr := filepath.Join(dir, "kev-arr.json")
-	if err := os.WriteFile(kevArr, []byte(`["cve-2026-0001"]`), 0o600); err != nil {
+	if err = os.WriteFile(kevArr, []byte(`["cve-2026-0001"]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	kev2, err := LoadKEVFile(kevArr, 0)
