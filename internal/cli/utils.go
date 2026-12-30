@@ -61,6 +61,9 @@ type Options struct {
 	InputFormat            string
 	PolicyPath             string
 	VulnReportPath         string
+	EPSSPath               string
+	KEVPath                string
+	FailOnCopyleft         bool
 	Score                  bool
 	DepthDecay             float64
 }
@@ -133,6 +136,9 @@ func applyPolicy(opts *Options, stderr io.Writer) (map[string]policy.Waiver, err
 	if !opts.FailOnDangling && cfg.FailOnDangling != nil {
 		opts.FailOnDangling = *cfg.FailOnDangling
 	}
+	if !opts.FailOnCopyleft && cfg.FailOnCopyleft != nil {
+		opts.FailOnCopyleft = *cfg.FailOnCopyleft
+	}
 	if !opts.HasMinPURLCoverage && cfg.MinPURLCoverage != nil {
 		opts.HasMinPURLCoverage = true
 		opts.MinPURLCoverage = *cfg.MinPURLCoverage
@@ -153,6 +159,28 @@ func loadVulns(opts Options, g *graph.Graph, stderr io.Writer) (*vuln.Report, er
 	vuln.Correlate(rep, findings, g)
 	writeWarnings(stderr, rep.Warnings, opts.Quiet)
 	return rep, nil
+}
+
+func loadIntel(opts Options) (*vuln.Intel, error) {
+	if opts.EPSSPath == "" && opts.KEVPath == "" {
+		return nil, nil
+	}
+	intel := &vuln.Intel{}
+	if opts.EPSSPath != "" {
+		epss, err := vuln.LoadEPSSFile(opts.EPSSPath, opts.MaxFileBytes)
+		if err != nil {
+			return nil, wrapSanitizedErr(fmt.Errorf("failed to load EPSS snapshot %s: %w", opts.EPSSPath, err))
+		}
+		intel.EPSS = epss
+	}
+	if opts.KEVPath != "" {
+		kev, err := vuln.LoadKEVFile(opts.KEVPath, opts.MaxFileBytes)
+		if err != nil {
+			return nil, wrapSanitizedErr(fmt.Errorf("failed to load KEV catalog %s: %w", opts.KEVPath, err))
+		}
+		intel.KEV = kev
+	}
+	return intel, nil
 }
 
 func loadSBOM(file string, stdin io.Reader, opts Options) (*sbom.Document, error) {

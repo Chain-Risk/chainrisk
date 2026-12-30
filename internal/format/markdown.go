@@ -109,6 +109,12 @@ func MetricsMarkdown(m *graph.GraphMetrics) string {
 			_, _ = fmt.Fprintf(&b, "| `%s` | %d | %.1f%% |\n", mdCell(eco.Name), eco.Count, eco.Pct)
 		}
 	}
+	if len(m.Licenses) > 0 {
+		_, _ = fmt.Fprintf(&b, "\n#### Licenses (Coverage: %.1f%%, Copyleft: %d)\n\n| License | Count | Share |\n| :--- | ---: | ---: |\n", m.LicenseCoveragePct, m.CopyleftCount)
+		for _, lic := range m.Licenses {
+			_, _ = fmt.Fprintf(&b, "| `%s` | %d | %.1f%% |\n", mdCell(lic.Name), lic.Count, lic.Pct)
+		}
+	}
 	if m.Vulns != nil {
 		_, _ = fmt.Fprintf(&b, "\n#### Vulnerability Exposure\n\n- **Overall Risk:** **%.1f/100** (`%s`)\n- **Findings:** %d (matched packages: %d, reachable: %d, VEX suppressed: %d)\n",
 			m.Vulns.OverallRiskScore, mdCell(m.Vulns.OverallRiskLevel), m.Vulns.TotalFindings, m.Vulns.MatchedPackages, m.Vulns.ReachablePackages, m.Vulns.SuppressedByVEX)

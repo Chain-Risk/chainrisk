@@ -189,11 +189,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
 		fs.BoolVar(&opts.Score, "score", false, "compute 0-100 offline reachability risk score")
 		fs.Float64Var(&opts.DepthDecay, "depth-decay", graph.DefaultDepthDecay, "per-hop risk attenuation factor in (0, 1]")
+		fs.StringVar(&opts.EPSSPath, "epss", "", "path to offline FIRST EPSS CSV/JSON snapshot")
+		fs.StringVar(&opts.KEVPath, "kev", "", "path to offline CISA KEV JSON catalog")
 		fs.Var(&failOnImpact, "fail-on-impact", "exit 3 when total downstream impact >= N")
 		fs.Var(&failOnVulnImpact, "fail-on-vuln-impact", "exit 3 when vulnerable target downstream impact >= N")
 
 		vf := commonValueFlags()
-		for _, k := range []string{"-target", "--target", "-max-depth", "--max-depth", "-timeout", "--timeout", "-depth-decay", "--depth-decay", "-fail-on-impact", "--fail-on-impact", "-fail-on-vuln-impact", "--fail-on-vuln-impact"} {
+		for _, k := range []string{"-target", "--target", "-max-depth", "--max-depth", "-timeout", "--timeout", "-depth-decay", "--depth-decay", "-epss", "--epss", "-kev", "--kev", "-fail-on-impact", "--fail-on-impact", "-fail-on-vuln-impact", "--fail-on-vuln-impact"} {
 			vf[k] = true
 		}
 
@@ -246,9 +248,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fs.IntVar(&opts.MaxDepth, "max-depth", 0, "maximum BFS traversal depth (0 unlimited)")
 		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
 		fs.Float64Var(&opts.DepthDecay, "depth-decay", graph.DefaultDepthDecay, "per-hop risk attenuation factor in (0, 1]")
+		fs.StringVar(&opts.EPSSPath, "epss", "", "path to offline FIRST EPSS CSV/JSON snapshot")
+		fs.StringVar(&opts.KEVPath, "kev", "", "path to offline CISA KEV JSON catalog")
+		fs.BoolVar(&opts.FailOnCopyleft, "fail-on-copyleft", false, "exit 3 when copyleft-licensed packages are detected")
 
 		vf := commonValueFlags()
-		for _, k := range []string{"-top", "--top", "-max-depth", "--max-depth", "-timeout", "--timeout", "-depth-decay", "--depth-decay"} {
+		for _, k := range []string{"-top", "--top", "-max-depth", "--max-depth", "-timeout", "--timeout", "-depth-decay", "--depth-decay", "-epss", "--epss", "-kev", "--kev"} {
 			vf[k] = true
 		}
 
@@ -278,6 +283,38 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return ExitUsage
 		}
 		if err := cli.RunMetrics(files[0], stdin, stdout, stderr, opts); err != nil {
+			writeError(stderr, err.Error())
+			return exitCodeForError(err)
+		}
+		return ExitOK
+
+	case "fleet":
+		fs := newFlagSet("chainrisk fleet")
+		var opts cli.Options
+		registerCommonFlags(fs, &opts, noColor)
+		fs.IntVar(&opts.Top, "top", 10, "number of shared packages to show")
+		fs.IntVar(&opts.MaxDepth, "max-depth", 0, "maximum BFS traversal depth (0 unlimited)")
+		fs.DurationVar(&opts.Timeout, "timeout", 0, "traversal timeout (e.g. 5s; 0 unlimited)")
+		if err := fs.Parse(cmdArgs); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				writeFleetHelp(stderr)
+				return ExitOK
+			}
+			writeError(stderr, err.Error())
+			writeFleetHelp(stderr)
+			return ExitUsage
+		}
+		if err := validateCommonOptions(&opts); err != nil {
+			writeError(stderr, err.Error())
+			writeFleetHelp(stderr)
+			return ExitUsage
+		}
+		if len(fs.Args()) == 0 {
+			writeError(stderr, "fleet requires at least one SBOM file or directory")
+			writeFleetHelp(stderr)
+			return ExitUsage
+		}
+		if err := cli.RunFleet(fs.Args(), stdout, stderr, opts); err != nil {
 			writeError(stderr, err.Error())
 			return exitCodeForError(err)
 		}
@@ -643,6 +680,7 @@ Commands:
   chokepoints <file>            Rank highest-impact packages in the graph
   diff <base> <head>            Compare downstream impact between two SBOMs
   metrics <file>                Display developer metrics, charts, and insights
+  fleet <file|dir>...           Analyze shared dependencies across multiple SBOMs
   policy <check|explain> <file> Validate or explain a .chainrisk.json policy file
   completion <bash|zsh|fish>    Generate shell completion script
   version                       Print version, commit, and build date
@@ -714,6 +752,8 @@ Options:
   --include-contains          Include CONTAINS relationships in dependency graph
   --policy=<path>             Path to .chainrisk.json policy config and waivers
   --vuln-report=<path>        Path to offline Trivy, Grype, OSV, or OpenVEX JSON report
+  --epss=<path>               Path to offline FIRST EPSS CSV/JSON snapshot
+  --kev=<path>                Path to offline CISA KEV JSON catalog
   --fail-on-impact=<N>        Exit 3 when total downstream impact >= N (excludes target)
   --fail-on-vuln-impact=<N>   Exit 3 when vulnerable target downstream impact >= N
   --quiet                     Suppress non-fatal warnings on stderr
@@ -750,6 +790,9 @@ Options:
   --include-contains         Include CONTAINS relationships in dependency graph
   --policy=<path>            Path to .chainrisk.json policy config and waivers
   --vuln-report=<path>       Path to offline Trivy, Grype, OSV, or OpenVEX JSON report
+  --epss=<path>              Path to offline FIRST EPSS CSV/JSON snapshot
+  --kev=<path>               Path to offline CISA KEV JSON catalog
+  --fail-on-copyleft         Exit 3 when copyleft-licensed packages are detected
   --quiet                    Suppress non-fatal warnings on stderr
   --scope=<scope>            Dependency scope: runtime, dev, build, all (default: runtime)
   --max-depth=<N>            Maximum BFS traversal depth (0 unlimited)
@@ -766,7 +809,7 @@ Input:
   <file>  Path to SPDX 2.3, SPDX 3.0 JSON-LD, or CycloneDX 1.4-1.7 JSON file, or '-' for stdin.
 
 Exit Codes:
-  0  Success | 1  Error | 2  Usage | 4  Limit exceeded
+  0  Success | 1  Error | 2  Usage | 3  Policy failed (--fail-on-copyleft) | 4  Limit exceeded
 `)
 }
 
@@ -863,5 +906,27 @@ Options:
 
 Exit Codes:
   0  Success | 1  Invalid policy / error | 2  Usage | 3  Expired waivers (--fail-on-expired)
+`)
+}
+
+func writeFleetHelp(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  chainrisk fleet [options] <file|dir> [file|dir ...]
+
+Options:
+  --top=<N>               Number of shared dependencies to show (default: 10)
+  --format=<fmt>          Output format: text, json, markdown (default: text)
+  --input-format=<fmt>    Input format: auto, spdx, spdx3, cyclonedx (default: auto)
+  --scope=<scope>         Dependency scope: runtime, dev, build, all (default: runtime)
+  --include-contains      Include CONTAINS relationships in dependency graph
+  --output=<path>         Write output atomically to <path>, or '-' for stdout
+  --root-dir=<dir>        Confine input/output paths to <dir> (relative path required)
+  --no-follow             Refuse to follow symlinks on input files
+  --quiet                 Suppress non-fatal warnings on stderr
+  --no-color              Disable colored output (also respects NO_COLOR)
+  -h, --help              Show help
+
+Exit Codes:
+  0  Success | 1  Error | 2  Usage | 4  Limit exceeded
 `)
 }

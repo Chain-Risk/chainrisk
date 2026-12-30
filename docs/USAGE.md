@@ -13,10 +13,10 @@ Complete technical guide for installing, verifying, configuring, and running `ch
 go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@latest
 
 # Or pin a specific release tag for reproducible CI builds
-go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v1.0.0
+go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v1.2.0
 ```
 
-> **Note:** `@latest` is Go's built-in module version query that automatically resolves to the newest semver release tag (e.g. `v1.0.0`).
+> **Note:** `@latest` is Go's built-in module version query that automatically resolves to the newest semver release tag (e.g. `v1.2.0`).
 
 ### Pre-built Binaries & Signature Verification
 
@@ -25,7 +25,7 @@ Download archives for Linux, macOS, and Windows (`amd64` / `arm64`) from [GitHub
 ```bash
 # Verify latest release checksums signature (or pass an explicit tag + archive)
 ./scripts/verify-release.sh latest
-./scripts/verify-release.sh v1.0.0 ./chainrisk_1.0.0_linux_amd64.tar.gz
+./scripts/verify-release.sh v1.2.0 ./chainrisk_1.2.0_linux_amd64.tar.gz
 ```
 
 Or run `cosign` manually:
@@ -34,7 +34,7 @@ Or run `cosign` manually:
 cosign verify-blob \
   --certificate checksums.txt.pem \
   --signature checksums.txt.sig \
-  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v1.0.0" \
+  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v1.2.0" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   checksums.txt
 
@@ -44,17 +44,22 @@ sha256sum -c checksums.txt --ignore-missing
 ### Container Image (GHCR)
 
 ```bash
-# Latest release (multi-tag: :latest, :0.8, :0.8.0)
+# Latest release (multi-tag: :latest, :1.2, :1.2.0, :v1.2.0)
 docker pull ghcr.io/chain-risk/chainrisk:latest
 docker run --rm -i ghcr.io/chain-risk/chainrisk:latest metrics - < sbom.json
 
 # Or pinned tag for reproducible CI
-docker run --rm -i ghcr.io/chain-risk/chainrisk:v1.0.0 inspect - < sbom.json
+docker run --rm -i ghcr.io/chain-risk/chainrisk:v1.2.0 inspect - < sbom.json
 ```
 
-Inspect the published image digest & OCI labels before pinning:
+Verify the keyless Cosign image signature (signed in CI since `v1.2.0`) and inspect the digest:
 
 ```bash
+cosign verify \
+  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/docker.yml@refs/tags/v1.2.0" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  ghcr.io/chain-risk/chainrisk:v1.2.0
+
 docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/chain-risk/chainrisk:latest
 ```
 
@@ -72,7 +77,7 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o chainrisk ./cmd/chainrisk
 Render [`packaging/homebrew/chainrisk.rb.tmpl`](../packaging/homebrew/chainrisk.rb.tmpl) directly from a release's `checksums.txt` using [`scripts/render-homebrew-formula.sh`](../scripts/render-homebrew-formula.sh):
 
 ```bash
-./scripts/render-homebrew-formula.sh v1.0.0 checksums.txt Formula/chainrisk.rb
+./scripts/render-homebrew-formula.sh v1.2.0 checksums.txt Formula/chainrisk.rb
 ```
 
 ---
@@ -85,8 +90,9 @@ Render [`packaging/homebrew/chainrisk.rb.tmpl`](../packaging/homebrew/chainrisk.
 | `blast` | `chainrisk blast [options] <file\|-> --target=<dep>` | Compute downstream blast radius for a target resolved by `SPDXID` → PURL → `name@version` → unique `name`. |
 | `chokepoints` | `chainrisk chokepoints [options] <file\|->` | Rank packages by total downstream impact descending (ties: direct impact desc, ID asc). |
 | `diff` | `chainrisk diff [options] <base\|-> <head\|->` | Compare added, removed, version-changed, and exact downstream impacted-component deltas across two SBOMs. |
-| `metrics` | `chainrisk metrics [options] <file\|->` | Display a terminal dashboard (or JSON/Markdown) with KPI cards, health grade (`A–F`), ecosystem & depth bar charts, quality bars, top chokepoints, vuln exposure, and developer insights. |
-| `policy check` | `chainrisk policy check [--fail-on-expired] [--format=text\|json] <file>` | Validate `.chainrisk.json` strictly and count active vs expired waivers (exit `3` on expired when `--fail-on-expired` is set). |
+| `metrics` | `chainrisk metrics [options] <file\|->` | Display a terminal dashboard (or JSON/Markdown) with KPI cards, health grade (`A–F`), ecosystem/license/depth bar charts, quality bars, top chokepoints, vuln exposure, and developer insights. |
+| `fleet` | `chainrisk fleet [options] <file\|dir> ...` | Scan multiple SBOMs (or a directory of `.json` SBOMs) and rank shared dependencies across services (`text`, `json`, `markdown`). |
+| `policy check` | `chainrisk policy check [--fail-on-expired] [--format=text\|json] <file>` | Validate `.chainrisk.json` strictly (including `"extends"` profiles) and count active vs expired waivers (exit `3` on expired when `--fail-on-expired` is set). |
 | `policy explain` | `chainrisk policy explain [--format=text\|json] <file>` | Show effective scope, configured thresholds, active waivers with reasons/expiry dates, and expired waiver warnings. |
 | `completion` | `chainrisk completion <bash\|zsh\|fish>` | Output shell completion script. |
 | `version` | `chainrisk version [options]` | Print `chainrisk <Version> (commit: <Commit>, date: <Date>)`. |
@@ -101,18 +107,21 @@ Render [`packaging/homebrew/chainrisk.rb.tmpl`](../packaging/homebrew/chainrisk.
 | `--scope runtime\|dev\|build\|all` | `runtime` | Relationship scope included in dependency graph (`DEV_TOOL_OF` included in `dev`/`all`). |
 | `--include-contains` | `false` | Include `CONTAINS` relationships (e.g., nested CycloneDX components or container layers). |
 | `--format text\|json\|sarif\|mermaid\|markdown\|dot` | `text` | Output format. JSON uses `"schemaVersion": "v1"` without pre-sanitizing raw strings. |
-| `--policy <path>` | *(unset)* | Strict JSON policy file (`.chainrisk.json`) with default thresholds and expiring waivers. |
+| `--policy <path>` | *(unset)* | Strict JSON policy file (`.chainrisk.json`) with optional `"extends": "strict"\|"balanced"\|"audit-only"` profile, thresholds, and expiring waivers. |
 | `--vuln-report <path>` | *(unset)* | Offline Trivy, Grype, OSV-Scanner, or OpenVEX JSON report for correlation and risk scoring. |
+| `--epss <path>` | *(unset)* | Offline FIRST EPSS CSV or JSON snapshot to boost `blast --score` and `metrics` risk scores. |
+| `--kev <path>` | *(unset)* | Offline CISA KEV JSON catalog to flag actively exploited CVEs in `blast --score` and `metrics`. |
 | `--target <dep>` | *(required for `blast`)* | Target dependency (may only be specified once). |
 | `--show-paths` | `false` | Print shortest propagation paths in text `blast` output. |
-| `--score` | `false` | `blast`: compute a deterministic 0–100 offline reachability risk score (`depth` decay, link weight, severity, OpenVEX). |
+| `--score` | `false` | `blast`: compute a deterministic 0–100 offline reachability risk score (`depth` decay, link weight, severity, EPSS/KEV, OpenVEX). |
 | `--depth-decay <f>` | `0.7` | `blast`/`metrics`: per-hop risk attenuation factor in `(0, 1]`. |
-| `--top <N>` | `10` (`5` in `metrics`) | Number of top chokepoints (and risky packages in `metrics`) displayed. |
+| `--top <N>` | `10` (`5` in `metrics`) | Number of top chokepoints, risky packages, or shared fleet packages displayed. |
 | `--fail-on-impact <N>` | *(unset)* | `blast`: exit `3` when total downstream impact `>= N` (excludes target). |
 | `--fail-on-vuln-impact <N>` | *(unset)* | `blast`/`chokepoints`: exit `3` when a vulnerable package's downstream impact `>= N`. |
 | `--fail-on-new-high-impact <N>` | *(unset)* | `diff`: exit `3` when any added or increased-impact package meets `>= N`. |
 | `--fail-on-cycles` | `false` | `inspect`: exit `3` when dependency cycle SCCs are detected. |
 | `--fail-on-dangling` | `false` | `inspect`: exit `3` when dangling references are detected. |
+| `--fail-on-copyleft` | `false` | `metrics`: exit `3` when copyleft/weak-copyleft licensed packages are detected. |
 | `--min-purl-coverage <P>` | *(unset)* | `inspect`: exit `3` when PURL coverage `%` is below `P`. |
 | `--output <path>` | stdout | Write atomically via `internal/safeout` (refuses symlinks), or `-` for stdout. |
 | `--root-dir <dir>` | *(unset)* | Confine input reads and `--output` writes to `<dir>` using Go 1.24 `os.Root`. |
@@ -152,9 +161,9 @@ See [`examples/.chainrisk.json`](../examples/.chainrisk.json) for a ready-to-use
 ## GitHub Action
 
 ```yaml
-- uses: Chain-Risk/chainrisk@v1.0.0
+- uses: Chain-Risk/chainrisk@v1.2.0
   with:
-    version: latest # resolves to newest release tag before Cosign verification (or pin e.g. v1.0.0)
+    version: latest # resolves to newest release tag before Cosign verification (or pin e.g. v1.2.0)
     command: diff
     file: examples/base.cdx.json
     head-file: examples/head.cdx.json

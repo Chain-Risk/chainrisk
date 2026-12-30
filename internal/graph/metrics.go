@@ -104,11 +104,15 @@ type GraphMetrics struct {
 	AmplificationRatio float64         `json:"amplificationRatio"`
 	PURLCoveragePct    float64         `json:"purlCoveragePct"`
 	VersionCoveragePct float64         `json:"versionCoveragePct"`
+	LicenseCoveragePct float64         `json:"licenseCoveragePct,omitempty"`
+	CopyleftCount      int             `json:"copyleftCount,omitempty"`
 	LinkedCoveragePct  float64         `json:"linkedCoveragePct"`
 	HealthScore        int             `json:"healthScore"`
 	HealthGrade        string          `json:"healthGrade"`
 	DepthDistribution  []DepthBucket   `json:"depthDistribution"`
 	Ecosystems         []NamedCount    `json:"ecosystems"`
+	Licenses           []NamedCount    `json:"licenses,omitempty"`
+	CopyleftPackages   []string        `json:"copyleftPackages,omitempty"`
 	RelationshipTypes  []NamedCount    `json:"relationshipTypes"`
 	TopChokepoints     []Chokepoint    `json:"topChokepoints"`
 	TopFanIn           []PackageMetric `json:"topFanIn"`
@@ -157,7 +161,10 @@ func (g *Graph) ComputeMetrics(ctx context.Context, top int, opts BlastOptions) 
 	}
 
 	ecoCounts := make(map[string]int)
+	licCounts := make(map[string]int)
+	var copyleftPkgs []string
 	withVersion := 0
+	withLicense := 0
 	linkedNodes := 0
 	edgeCount := 0
 	maxIn := 0
@@ -169,6 +176,26 @@ func (g *Graph) ComputeMetrics(ctx context.Context, top int, opts BlastOptions) 
 		pkg := g.Packages[id]
 		if pkg.VersionInfo != "" {
 			withVersion++
+		}
+		if len(pkg.Licenses) > 0 {
+			withLicense++
+			isCopyleft := false
+			for _, lic := range pkg.Licenses {
+				licCounts[lic]++
+				if IsCopyleftLicense(lic) {
+					isCopyleft = true
+				}
+			}
+			if isCopyleft {
+				label := pkg.Name
+				if pkg.Group != "" {
+					label = pkg.Group + "/" + label
+				}
+				if label == "" {
+					label = id
+				}
+				copyleftPkgs = append(copyleftPkgs, label)
+			}
 		}
 		eco := EcosystemFromPURLs(pkg.PURLs())
 		ecoCounts[eco]++
@@ -199,6 +226,10 @@ func (g *Graph) ComputeMetrics(ctx context.Context, top int, opts BlastOptions) 
 	m.MaxOutDegree = maxOut
 	m.AvgOutDegree = round2(float64(edgeCount) / float64(n))
 	m.VersionCoveragePct = round1(float64(withVersion) * 100 / float64(n))
+	m.LicenseCoveragePct = round1(float64(withLicense) * 100 / float64(n))
+	m.CopyleftCount = len(copyleftPkgs)
+	sort.Strings(copyleftPkgs)
+	m.CopyleftPackages = copyleftPkgs
 	m.LinkedCoveragePct = round1(float64(linkedNodes) * 100 / float64(n))
 	if n > 1 {
 		m.GraphDensity = round3(float64(edgeCount) / float64(n*(n-1)))
@@ -252,6 +283,9 @@ func (g *Graph) ComputeMetrics(ctx context.Context, top int, opts BlastOptions) 
 	}
 
 	m.Ecosystems = sortedNamedCounts(ecoCounts, n)
+	if len(licCounts) > 0 {
+		m.Licenses = sortedNamedCounts(licCounts, withLicense)
+	}
 	if edgeCount > 0 {
 		m.RelationshipTypes = sortedNamedCounts(d.IncludedByType, edgeCount)
 	}
@@ -529,6 +563,15 @@ func generateInsights(m *GraphMetrics) []Insight {
 		}
 	}
 
+	if m.CopyleftCount > 0 {
+		out = append(out, Insight{
+			Level:  "warn",
+			Title:  fmt.Sprintf("%d package(s) carry copyleft licenses", m.CopyleftCount),
+			Detail: fmt.Sprintf("Detected copyleft/weak-copyleft terms on: %s.", strings.Join(m.CopyleftPackages[:minInt(5, len(m.CopyleftPackages))], ", ")),
+			Action: "Review obligations or gate in CI with `--fail-on-copyleft`.",
+		})
+	}
+
 	if len(out) == 0 {
 		out = append(out, Insight{
 			Level:  "good",
@@ -537,4 +580,32 @@ func generateInsights(m *GraphMetrics) []Insight {
 		})
 	}
 	return out
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// IsCopyleftLicense reports whether an SPDX license identifier or compound
+// expression references a strong or weak copyleft family (AGPL, GPL, LGPL,
+// SSPL, CPL, CDDL, EPL, MPL).
+func IsCopyleftLicense(expr string) bool {
+	if strings.TrimSpace(expr) == "" {
+		return false
+	}
+	upper := strings.ToUpper(expr)
+	tokens := strings.FieldsFunc(upper, func(r rune) bool {
+		return r == ' ' || r == '(' || r == ')' || r == '/' || r == ',' || r == ';'
+	})
+	for _, tok := range tokens {
+		for _, prefix := range []string{"AGPL", "GPL", "LGPL", "SSPL", "CPL", "CDDL", "EPL", "MPL"} {
+			if tok == prefix || strings.HasPrefix(tok, prefix+"-") || strings.HasPrefix(tok, prefix+"V") {
+				return true
+			}
+		}
+	}
+	return false
 }

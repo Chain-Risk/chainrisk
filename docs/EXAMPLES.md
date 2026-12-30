@@ -14,6 +14,7 @@ Every file under [`examples/`](../examples/) works straight out of the box from 
 | [`examples/trivy-vuln-report.json`](../examples/trivy-vuln-report.json) | Matching Trivy JSON report containing `CVE-2021-23337` on `lodash@4.17.20`. |
 | [`examples/openvex.json`](../examples/openvex.json) | OpenVEX statement marking `CVE-2021-23337` on `lodash@4.17.20` as `not_affected`. |
 | [`examples/github-workflow.yml`](../examples/github-workflow.yml) | Copy-paste GitHub Actions PR workflow emitting SARIF to Code Scanning. |
+| [`examples/pr-comment-workflow.yml`](../examples/pr-comment-workflow.yml) | Copy-paste workflow posting a Markdown diff, metrics table, and Mermaid blast diagram on PRs. |
 
 ---
 

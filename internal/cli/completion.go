@@ -34,8 +34,8 @@ func WriteCompletion(w io.Writer, shell string) error {
 
 const bashCompletion = `_chainrisk() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
-  local cmds="inspect sbom-info blast chokepoints diff metrics policy completion version"
-  local flags="--format --output --scope --input-format --include-contains --policy --vuln-report --target --show-paths --score --depth-decay --top --max-depth --timeout --max-diagram-nodes --fail-on-impact --fail-on-new-high-impact --fail-on-vuln-impact --fail-on-cycles --fail-on-dangling --fail-on-expired --min-purl-coverage --root-dir --no-follow --max-file-size --max-nodes --max-edges --quiet --no-color --help"
+  local cmds="inspect sbom-info blast chokepoints diff metrics fleet policy completion version"
+  local flags="--format --output --scope --input-format --include-contains --policy --vuln-report --epss --kev --target --show-paths --score --depth-decay --top --max-depth --timeout --max-diagram-nodes --fail-on-impact --fail-on-new-high-impact --fail-on-vuln-impact --fail-on-cycles --fail-on-dangling --fail-on-copyleft --fail-on-expired --min-purl-coverage --root-dir --no-follow --max-file-size --max-nodes --max-edges --quiet --no-color --help"
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${cmds}" -- "${cur}") )
     return 0
@@ -67,6 +67,7 @@ _chainrisk() {
     'chokepoints:Rank highest-impact packages'
     'diff:Compare downstream impact between two SBOMs'
     'metrics:Display developer metrics, charts, and insights'
+    'fleet:Analyze shared dependencies across multiple SBOMs'
     'policy:Validate or explain a .chainrisk.json policy file'
     'completion:Generate shell completion scripts'
     'version:Print version, commit, and build date'
@@ -88,7 +89,7 @@ _chainrisk() {
 compdef _chainrisk chainrisk
 `
 
-const fishCompletion = `complete -c chainrisk -f -n '__fish_use_subcommand' -a 'inspect sbom-info blast chokepoints diff metrics policy completion version'
+const fishCompletion = `complete -c chainrisk -f -n '__fish_use_subcommand' -a 'inspect sbom-info blast chokepoints diff metrics fleet policy completion version'
 complete -c chainrisk -f -n '__fish_seen_subcommand_from policy' -a 'check explain'
 complete -c chainrisk -f -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'
 complete -c chainrisk -l format -a 'text json sarif mermaid markdown dot'
@@ -97,6 +98,9 @@ complete -c chainrisk -l input-format -a 'auto spdx spdx3 cyclonedx'
 complete -c chainrisk -l include-contains
 complete -c chainrisk -l score
 complete -c chainrisk -l depth-decay -r
+complete -c chainrisk -l epss -r
+complete -c chainrisk -l kev -r
+complete -c chainrisk -l fail-on-copyleft
 complete -c chainrisk -l fail-on-expired
 complete -c chainrisk -l policy -r
 complete -c chainrisk -l vuln-report -r

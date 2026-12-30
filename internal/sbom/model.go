@@ -76,6 +76,7 @@ type Package struct {
 	Name         string        `json:"name"`
 	VersionInfo  string        `json:"versionInfo,omitempty"`
 	Scope        string        `json:"scope,omitempty"`
+	Licenses     []string      `json:"licenses,omitempty"`
 	ExternalRefs []ExternalRef `json:"externalRefs,omitempty"`
 }
 

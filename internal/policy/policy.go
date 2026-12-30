@@ -34,6 +34,7 @@ type Waiver struct {
 
 // Config represents a .chainrisk.json policy document.
 type Config struct {
+	Extends             string   `json:"extends,omitempty"` // strict, balanced, audit-only
 	Scope               string   `json:"scope,omitempty"`
 	IncludeContains     *bool    `json:"includeContains,omitempty"`
 	FailOnImpact        *int     `json:"failOnImpact,omitempty"`
@@ -41,8 +42,68 @@ type Config struct {
 	FailOnVulnImpact    *int     `json:"failOnVulnImpact,omitempty"`
 	FailOnCycles        *bool    `json:"failOnCycles,omitempty"`
 	FailOnDangling      *bool    `json:"failOnDangling,omitempty"`
+	FailOnCopyleft      *bool    `json:"failOnCopyleft,omitempty"`
 	MinPURLCoverage     *float64 `json:"minPurlCoverage,omitempty"`
 	Ignore              []Waiver `json:"ignore,omitempty"`
+}
+
+func boolPtr(v bool) *bool        { return &v }
+func intPtr(v int) *int           { return &v }
+func floatPtr(v float64) *float64 { return &v }
+
+func applyProfile(cfg *Config) error {
+	switch strings.ToLower(strings.TrimSpace(cfg.Extends)) {
+	case "":
+		return nil
+	case "strict":
+		if cfg.Scope == "" {
+			cfg.Scope = "runtime"
+		}
+		if cfg.FailOnImpact == nil {
+			cfg.FailOnImpact = intPtr(15)
+		}
+		if cfg.FailOnNewHighImpact == nil {
+			cfg.FailOnNewHighImpact = intPtr(5)
+		}
+		if cfg.FailOnVulnImpact == nil {
+			cfg.FailOnVulnImpact = intPtr(1)
+		}
+		if cfg.FailOnCycles == nil {
+			cfg.FailOnCycles = boolPtr(true)
+		}
+		if cfg.FailOnDangling == nil {
+			cfg.FailOnDangling = boolPtr(true)
+		}
+		if cfg.FailOnCopyleft == nil {
+			cfg.FailOnCopyleft = boolPtr(true)
+		}
+		if cfg.MinPURLCoverage == nil {
+			cfg.MinPURLCoverage = floatPtr(95)
+		}
+	case "balanced":
+		if cfg.Scope == "" {
+			cfg.Scope = "runtime"
+		}
+		if cfg.FailOnImpact == nil {
+			cfg.FailOnImpact = intPtr(50)
+		}
+		if cfg.FailOnNewHighImpact == nil {
+			cfg.FailOnNewHighImpact = intPtr(10)
+		}
+		if cfg.FailOnVulnImpact == nil {
+			cfg.FailOnVulnImpact = intPtr(1)
+		}
+		if cfg.MinPURLCoverage == nil {
+			cfg.MinPURLCoverage = floatPtr(80)
+		}
+	case "audit-only":
+		if cfg.Scope == "" {
+			cfg.Scope = "all"
+		}
+	default:
+		return fmt.Errorf("unknown policy profile %q (allowed: strict, balanced, audit-only)", cfg.Extends)
+	}
+	return nil
 }
 
 // LoadFile reads and strictly validates a JSON policy file.
@@ -82,6 +143,9 @@ func ParseBytes(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("invalid trailing policy JSON: %w", err)
 		}
 		return nil, fmt.Errorf("unexpected trailing policy JSON token: %v", tok)
+	}
+	if err := applyProfile(&cfg); err != nil {
+		return nil, err
 	}
 	if cfg.MinPURLCoverage != nil && (*cfg.MinPURLCoverage < 0 || *cfg.MinPURLCoverage > 100) {
 		return nil, errors.New("policy minPurlCoverage must be between 0 and 100")
