@@ -13,10 +13,10 @@ Complete technical guide for installing, verifying, configuring, and running `ch
 go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@latest
 
 # Or pin a specific release tag for reproducible CI builds
-go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v0.8.0
+go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v0.9.0
 ```
 
-> **Note:** `@latest` is Go's built-in module version query that automatically resolves to the newest semver release tag (e.g. `v0.8.0`).
+> **Note:** `@latest` is Go's built-in module version query that automatically resolves to the newest semver release tag (e.g. `v0.9.0`).
 
 ### Pre-built Binaries & Signature Verification
 
@@ -25,7 +25,7 @@ Download archives for Linux, macOS, and Windows (`amd64` / `arm64`) from [GitHub
 ```bash
 # Verify latest release checksums signature (or pass an explicit tag + archive)
 ./scripts/verify-release.sh latest
-./scripts/verify-release.sh v0.8.0 ./chainrisk_0.8.0_linux_amd64.tar.gz
+./scripts/verify-release.sh v0.9.0 ./chainrisk_0.9.0_linux_amd64.tar.gz
 ```
 
 Or run `cosign` manually:
@@ -34,7 +34,7 @@ Or run `cosign` manually:
 cosign verify-blob \
   --certificate checksums.txt.pem \
   --signature checksums.txt.sig \
-  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v0.8.0" \
+  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v0.9.0" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   checksums.txt
 
@@ -49,7 +49,7 @@ docker pull ghcr.io/chain-risk/chainrisk:latest
 docker run --rm -i ghcr.io/chain-risk/chainrisk:latest metrics - < sbom.json
 
 # Or pinned tag for reproducible CI
-docker run --rm -i ghcr.io/chain-risk/chainrisk:v0.8.0 inspect - < sbom.json
+docker run --rm -i ghcr.io/chain-risk/chainrisk:v0.9.0 inspect - < sbom.json
 ```
 
 Inspect the published image digest & OCI labels before pinning:
@@ -72,7 +72,7 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o chainrisk ./cmd/chainrisk
 Render [`packaging/homebrew/chainrisk.rb.tmpl`](../packaging/homebrew/chainrisk.rb.tmpl) directly from a release's `checksums.txt` using [`scripts/render-homebrew-formula.sh`](../scripts/render-homebrew-formula.sh):
 
 ```bash
-./scripts/render-homebrew-formula.sh v0.8.0 checksums.txt Formula/chainrisk.rb
+./scripts/render-homebrew-formula.sh v0.9.0 checksums.txt Formula/chainrisk.rb
 ```
 
 ---
@@ -152,9 +152,9 @@ See [`examples/.chainrisk.json`](../examples/.chainrisk.json) for a ready-to-use
 ## GitHub Action
 
 ```yaml
-- uses: Chain-Risk/chainrisk@v0.8.0
+- uses: Chain-Risk/chainrisk@v0.9.0
   with:
-    version: latest # resolves to newest release tag before Cosign verification (or pin e.g. v0.8.0)
+    version: latest # resolves to newest release tag before Cosign verification (or pin e.g. v0.9.0)
     command: diff
     file: examples/base.cdx.json
     head-file: examples/head.cdx.json

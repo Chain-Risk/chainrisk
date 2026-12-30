@@ -2,6 +2,14 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v0.9.0 (2026-12-30) — Release Candidate
+
+### Added
+- **Cross-platform CI matrix** (`.github/workflows/ci.yml`): adds `macos-latest` and `windows-latest` jobs running `go vet`, `go test -cover`, and `CGO_ENABLED=0` static builds (while preserving the required `Test, Vet and Build` check name).
+- **End-to-end smoke & invariant enforcement job** (`smoke-e2e` in `.github/workflows/ci.yml`): enforces empty `go.sum`, zero `os/exec` and zero `net/http` imports, `bash -n scripts/*.sh`, and exercises `inspect`, `metrics`, `blast --score`, `chokepoints`, `diff`, and `policy check/explain` against real-world corpus & example fixtures.
+- **JSON `schemaVersion: "v1"` stability freeze** ([`internal/cli/schema_freeze_test.go`](internal/cli/schema_freeze_test.go) & [`docs/STABILITY.md`](docs/STABILITY.md)): locks envelope and required top-level keys across all JSON-emitting commands and verifies raw non-sanitized strings inside JSON.
+- **Live Syft/Trivy smoke helper** ([`scripts/smoke-live.sh`](scripts/smoke-live.sh)) for local end-to-end validation when `syft` or `trivy` is installed.
+
 ## v0.8.0 (2026-12-29)
 
 ### Added
