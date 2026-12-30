@@ -61,6 +61,14 @@ jobs:
           CGO_ENABLED: "0"
         run: go build -trimpath -ldflags="-s -w" ./...
 
+      - name: Cross-compile macOS arm64 & amd64
+        env:
+          GOOS: darwin
+          CGO_ENABLED: "0"
+        run: |
+          GOARCH=arm64 go build -trimpath -ldflags="-s -w" ./...
+          GOARCH=amd64 go build -trimpath -ldflags="-s -w" ./...
+
   lint:
     name: Lint (golangci-lint)
     runs-on: ubuntu-latest
@@ -123,6 +131,7 @@ jobs:
   cross-platform:
     name: Cross-Platform (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    if: matrix.os != 'macos-latest' || github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
