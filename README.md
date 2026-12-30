@@ -10,14 +10,16 @@
 
 <p align="center">
   <a href="https://github.com/Chain-Risk/chainrisk/actions/workflows/ci.yml"><img src="https://github.com/Chain-Risk/chainrisk/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/Chain-Risk/chainrisk/releases/latest"><img src="https://img.shields.io/badge/release-v1.2.0-0ea5e9.svg" alt="Release v1.2.0"></a>
+  <a href="https://github.com/Chain-Risk/chainrisk/releases/latest"><img src="https://img.shields.io/badge/release-v1.2.1-0ea5e9.svg" alt="Release v1.2.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache 2.0 License"></a>
   <img src="https://img.shields.io/badge/dependencies-zero%20external-brightgreen.svg" alt="Zero External Dependencies">
   <img src="https://img.shields.io/badge/mode-100%25%20offline-lightgrey.svg" alt="100% Offline">
 </p>
 
 <p align="center">
-  <strong>New here?</strong> Read the plain-English <a href="docs/CAPABILITIES.md"><strong>Capabilities &amp; Supported Formats Guide</strong></a> →
+  <strong>New here?</strong> Read the plain-English <a href="docs/CAPABILITIES.md"><strong>Capabilities Guide</strong></a> ·
+  Try the <a href="https://chain-risk.github.io/game.html"><strong>Interactive <code>hackme.enc</code> Game</strong></a> ·
+  Visit <a href="https://chain-risk.github.io/"><strong>chain-risk.github.io</strong></a> →
 </p>
 
 ---
