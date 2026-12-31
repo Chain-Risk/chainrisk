@@ -13,10 +13,10 @@ Complete technical guide for installing, verifying, configuring, and running `ch
 go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@latest
 
 # Or pin a specific release tag for reproducible CI builds
-go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v1.2.0
+go install github.com/Chain-Risk/chainrisk/cmd/chainrisk@v1.2.2
 ```
 
-> **Note:** `@latest` is Go's built-in module version query that automatically resolves to the newest semver release tag (e.g. `v1.2.0`).
+> **Note:** `@latest` is Go's built-in module version query that automatically resolves to the newest semver release tag (e.g. `v1.2.2`).
 
 ### Pre-built Binaries & Signature Verification
 
@@ -25,7 +25,7 @@ Download archives for Linux, macOS, and Windows (`amd64` / `arm64`) from [GitHub
 ```bash
 # Verify latest release checksums signature (or pass an explicit tag + archive)
 ./scripts/verify-release.sh latest
-./scripts/verify-release.sh v1.2.0 ./chainrisk_1.2.0_linux_amd64.tar.gz
+./scripts/verify-release.sh v1.2.2 ./chainrisk_1.2.2_linux_amd64.tar.gz
 ```
 
 Or run `cosign` manually:
@@ -34,7 +34,7 @@ Or run `cosign` manually:
 cosign verify-blob \
   --certificate checksums.txt.pem \
   --signature checksums.txt.sig \
-  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v1.2.0" \
+  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/release.yml@refs/tags/v1.2.2" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   checksums.txt
 
@@ -44,21 +44,21 @@ sha256sum -c checksums.txt --ignore-missing
 ### Container Image (GHCR)
 
 ```bash
-# Latest release (multi-tag: :latest, :1.2, :1.2.0, :v1.2.0)
+# Latest release (multi-tag: :latest, :1.2, :1.2.2, :v1.2.2)
 docker pull ghcr.io/chain-risk/chainrisk:latest
 docker run --rm -i ghcr.io/chain-risk/chainrisk:latest metrics - < sbom.json
 
 # Or pinned tag for reproducible CI
-docker run --rm -i ghcr.io/chain-risk/chainrisk:v1.2.0 inspect - < sbom.json
+docker run --rm -i ghcr.io/chain-risk/chainrisk:v1.2.2 inspect - < sbom.json
 ```
 
 Verify the keyless Cosign image signature (signed in CI since `v1.2.0`) and inspect the digest:
 
 ```bash
 cosign verify \
-  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/docker.yml@refs/tags/v1.2.0" \
+  --certificate-identity-regexp "https://github.com/Chain-Risk/chainrisk/.github/workflows/docker.yml@refs/tags/v1.2.2" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  ghcr.io/chain-risk/chainrisk:v1.2.0
+  ghcr.io/chain-risk/chainrisk:v1.2.2
 
 docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/chain-risk/chainrisk:latest
 ```
@@ -77,7 +77,7 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o chainrisk ./cmd/chainrisk
 Render [`packaging/homebrew/chainrisk.rb.tmpl`](../packaging/homebrew/chainrisk.rb.tmpl) directly from a release's `checksums.txt` using [`scripts/render-homebrew-formula.sh`](../scripts/render-homebrew-formula.sh):
 
 ```bash
-./scripts/render-homebrew-formula.sh v1.2.0 checksums.txt Formula/chainrisk.rb
+./scripts/render-homebrew-formula.sh v1.2.2 checksums.txt Formula/chainrisk.rb
 ```
 
 ---
@@ -161,9 +161,9 @@ See [`examples/.chainrisk.json`](../examples/.chainrisk.json) for a ready-to-use
 ## GitHub Action
 
 ```yaml
-- uses: Chain-Risk/chainrisk@v1.2.0
+- uses: Chain-Risk/chainrisk@v1.2.2
   with:
-    version: latest # resolves to newest release tag before Cosign verification (or pin e.g. v1.2.0)
+    version: latest # resolves to newest release tag before Cosign verification (or pin e.g. v1.2.2)
     command: diff
     file: examples/base.cdx.json
     head-file: examples/head.cdx.json
@@ -174,7 +174,7 @@ See [`examples/.chainrisk.json`](../examples/.chainrisk.json) for a ready-to-use
     verify-cosign: "true" # default
 ```
 
-Supports `inspect`, `blast`, `chokepoints`, `diff`, and `metrics` on Linux, macOS, and Windows (`.zip` archive handling). Outputs: `exit-code` (`0–4`) and `sarif-path`. See [`examples/github-workflow.yml`](../examples/github-workflow.yml).
+Supports `inspect`, `blast`, `chokepoints`, `diff`, `metrics`, and `fleet` on Linux, macOS, and Windows (`.zip` archive handling). Outputs: `exit-code` (`0–4`) and `sarif-path`. See [`examples/github-workflow.yml`](../examples/github-workflow.yml).
 
 ---
 

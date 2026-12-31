@@ -2,6 +2,21 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## v1.2.2 (2026-12-31)
+
+### Fixed
+- **GitHub Action flag scoping (`action.yml`):** only pass `--epss` and `--kev` to `blast` and `metrics` (the subcommands that register those flags), preventing exit code `2` when invoking `inspect`, `chokepoints`, `diff`, or `fleet`.
+
+### Changed
+- Updated pinned install, Docker, Homebrew, Cosign verification, and Action examples across `README.md`, `docs/USAGE.md`, `action.yml`, and `examples/github-workflow.yml` to `v1.2.2`, and noted `fleet` support in `docs/USAGE.md`.
+- Backfilled `v1.2.1` changelog entry.
+
+## v1.2.1 (2026-12-30)
+
+### Changed
+- Updated `action.yml` for GitHub Marketplace v1.2 (`fleet` command, `epss`, `kev`, and `fail-on-copyleft` inputs).
+- Updated `README.md` to link the website (`chain-risk.github.io`), interactive `hackme.enc` game, and Capabilities Guide.
+
 ## v1.2.0 (2026-12-30)
 
 ### Added
