@@ -8,7 +8,7 @@ branding:
 
 inputs:
   version:
-    description: "ChainRisk release tag (e.g. v1.2.0) or 'latest'"
+    description: "ChainRisk release tag (e.g. v1.2.2) or 'latest'"
     required: false
     default: "latest"
   command:
@@ -168,8 +168,6 @@ runs:
         args=("$CR_CMD" "--scope=${CR_SCOPE}" "--format=${CR_FORMAT}")
         [ -n "$CR_POLICY" ] && args+=("--policy=${CR_POLICY}")
         [ -n "$CR_VULN_REPORT" ] && args+=("--vuln-report=${CR_VULN_REPORT}")
-        [ -n "$CR_EPSS" ] && args+=("--epss=${CR_EPSS}")
-        [ -n "$CR_KEV" ] && args+=("--kev=${CR_KEV}")
         [ "$CR_INCLUDE_CONTAINS" = "true" ] && args+=("--include-contains")
         if [ -n "$CR_SARIF_OUTPUT" ] && [ "$CR_FORMAT" = "sarif" ]; then
           args+=("--output=${CR_SARIF_OUTPUT}")
@@ -177,6 +175,8 @@ runs:
         case "$CR_CMD" in
           blast)
             args+=("--target=${CR_TARGET}")
+            [ -n "$CR_EPSS" ] && args+=("--epss=${CR_EPSS}")
+            [ -n "$CR_KEV" ] && args+=("--kev=${CR_KEV}")
             [ -n "$CR_FAIL_ON_IMPACT" ] && args+=("--fail-on-impact=${CR_FAIL_ON_IMPACT}")
             args+=("--" "$CR_FILE")
             ;;
@@ -185,6 +185,8 @@ runs:
             args+=("--" "$CR_FILE" "$CR_HEAD_FILE")
             ;;
           metrics)
+            [ -n "$CR_EPSS" ] && args+=("--epss=${CR_EPSS}")
+            [ -n "$CR_KEV" ] && args+=("--kev=${CR_KEV}")
             [ "$CR_FAIL_ON_COPYLEFT" = "true" ] && args+=("--fail-on-copyleft")
             args+=("--" "$CR_FILE")
             ;;
