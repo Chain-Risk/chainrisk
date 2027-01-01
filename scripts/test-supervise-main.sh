@@ -97,6 +97,7 @@ assert_contains "${FIX1}/rep1/supervisor-summary.md" "io/ioutil" "deprecated io/
 assert_contains "${FIX1}/rep1/supervisor-summary.md" "rand.Seed" "deprecated rand.Seed detected"
 assert_contains "${FIX1}/rep1/supervisor-summary.md" "sigstore/cosign-installer" "workflow drift detected"
 assert_contains "${FIX1}/rep1/supervisor-summary.md" "actions/checkout@main" "floating ref detected"
+assert_contains "${FIX1}/rep1/supervisor-summary.md" "Ready-to-Paste Antigravity Prompt" "ready-to-paste prompt generated"
 
 # 1b. Run with mock agy + no auth -> skipped-no-auth.
 AGY_BIN="${FIX1}/mockbin/agy" env -u GEMINI_API_KEY -u ANTIGRAVITY_FORCE_AUTH HOME="${TMP}/emptyhome" \

@@ -505,11 +505,210 @@ else:
 PY
     ;;
 
+  render-briefing)
+    ISSUE_BODY=""
+    COORD_FILE=""
+    OPEN_PRS_JSON=""
+    OWNER="$DEFAULT_OWNER"
+    RUN_DATE="$(date -u +%Y-%m-%d)"
+    ISSUE_NUM="$DEFAULT_ISSUE"
+    OUT_FILE=""
+    for arg in "$@"; do
+      case "$arg" in
+        --issue-body=*) ISSUE_BODY="${arg#*=}" ;;
+        --coord-file=*) COORD_FILE="${arg#*=}" ;;
+        --open-prs-json=*) OPEN_PRS_JSON="${arg#*=}" ;;
+        --owner=*) OWNER="${arg#*=}" ;;
+        --date=*) RUN_DATE="${arg#*=}" ;;
+        --issue=*) ISSUE_NUM="${arg#*=}" ;;
+        --out=*) OUT_FILE="${arg#*=}" ;;
+        *) echo "error: unknown option for render-briefing: $arg" >&2; exit 2 ;;
+      esac
+    done
+    [ -f "$ISSUE_BODY" ] || { echo "error: --issue-body file not found: $ISSUE_BODY" >&2; exit 2; }
+    python3 - "$ISSUE_BODY" "$COORD_FILE" "$OPEN_PRS_JSON" "$OWNER" "$RUN_DATE" "$ISSUE_NUM" "$OUT_FILE" <<'PY'
+import datetime
+import json
+import re
+import sys
+from pathlib import Path
+
+issue_path, coord_path, prs_path, owner, run_date, issue_num, out_path = sys.argv[1:8]
+owner_handle = owner if owner.startswith("@") else f"@{owner}"
+
+body = Path(issue_path).read_text(encoding="utf-8")
+coord = {}
+if coord_path and Path(coord_path).is_file():
+    try:
+        coord = json.loads(Path(coord_path).read_text(encoding="utf-8"))
+    except Exception:
+        coord = {}
+open_prs = []
+if prs_path and Path(prs_path).is_file():
+    try:
+        open_prs = json.loads(Path(prs_path).read_text(encoding="utf-8"))
+    except Exception:
+        open_prs = []
+
+# Parse roadmap progress & next items.
+roadmap = body
+m_sec = re.search(r"^##\s+v2 Roadmap.*$", body, re.MULTILINE)
+if m_sec:
+    rest = body[m_sec.end():]
+    m_next = re.search(r"^##\s+", rest, re.MULTILINE)
+    roadmap = rest[:m_next.start()] if m_next else rest
+
+task_re = re.compile(r"^- \[([ xX])\]\s+\*\*(.+?)\*\*(?:\s+\(`([^`]+)`\))?:?\s*(.*)$")
+release_re = re.compile(r"release|pre-release|launch", re.IGNORECASE)
+date_re = re.compile(r"(\d{4}-\d{2}-\d{2})")
+
+total = 0
+completed = 0
+upcoming = []
+next_release = None
+for line in roadmap.splitlines():
+    m = task_re.match(line.strip())
+    if not m:
+        continue
+    done = m.group(1).lower() == "x"
+    when = m.group(2).strip()
+    branch = (m.group(3) or "").strip()
+    desc = m.group(4).strip()
+    total += 1
+    if done:
+        completed += 1
+        continue
+    is_rel = bool(release_re.search(when) and not branch)
+    item = {"when": when, "branch": branch, "title": desc or when, "is_release": is_rel}
+    if is_rel and next_release is None:
+        next_release = item
+    if len(upcoming) < 3:
+        upcoming.append(item)
+
+rel_line = "None scheduled"
+if next_release:
+    md = date_re.search(next_release["when"])
+    days_note = ""
+    if md:
+        try:
+            rd = datetime.date.fromisoformat(md.group(1))
+            td = datetime.date.fromisoformat(run_date)
+            delta = (rd - td).days
+            if delta == 0:
+                days_note = " (**today!**)"
+            elif delta > 0:
+                days_note = f" (in {delta} day{'s' if delta != 1 else ''})"
+            else:
+                days_note = f" ({abs(delta)} day{'s' if abs(delta) != 1 else ''} overdue)"
+        except Exception:
+            pass
+    rel_line = f"{next_release['when'].rstrip(':')}{days_note}"
+
+sup = coord.get("supervisor", {}) if isinstance(coord, dict) else {}
+sup_ok = sup.get("tests_passed", True) is not False
+sup_findings = sup.get("findings") or []
+sup_fc = sup.get("finding_count", len(sup_findings))
+sup_open_pr = sup.get("open_pr")
+sup_status_line = "All tests & invariants passing" if sup_ok else "FAILING tests or invariants on `main` — fix first"
+if sup_fc:
+    sup_status_line += f" ({sup_fc} finding{'s' if sup_fc != 1 else ''} flagged)"
+if sup_open_pr:
+    sup_status_line += f" · Supervisor PR #{sup_open_pr} open"
+
+pct = int(round((completed / total) * 100)) if total else 0
+lines = [
+    "<!-- thriti-daily-briefing -->",
+    f"## Daily Project Briefing ({run_date}) — {owner_handle}",
+    "",
+    "No API keys required! Review what needs to happen below, then paste the prompt straight into **Antigravity**.",
+    "",
+    "### At a Glance",
+    f"- **Main branch health:** {sup_status_line}",
+    f"- **v2 Roadmap progress:** **{completed}/{total}** complete ({pct}%)",
+    f"- **Next Wednesday release:** {rel_line}",
+    f"- **Open PRs awaiting review/merge:** {len(open_prs)}",
+    "",
+]
+
+if open_prs:
+    lines += ["### Open Pull Requests", ""]
+    for pr in open_prs:
+        num = pr.get("number")
+        title = pr.get("title", "")
+        head = pr.get("headRefName", "")
+        base = pr.get("baseRefName", "main")
+        draft = " *(draft)*" if pr.get("isDraft") else ""
+        lines.append(f"- **#{num}**{draft}: {title} (`{head}` → `{base}`)")
+    lines.append("")
+
+if sup_findings or not sup_ok:
+    lines += ["### Supervisor Bot Findings to Address", ""]
+    if not sup_ok:
+        lines.append("- **[HIGH]** `main` tests or hard invariants are currently failing — investigate before merging new features.")
+    for f in sup_findings:
+        sev = str(f.get("severity", "medium")).upper()
+        loc = f.get("location", "")
+        msg = f.get("message", "")
+        fix = f.get("fix", "")
+        lines.append(f"- **[{sev}]** `{loc}`: {msg}" + (f" *Fix:* {fix}" if fix else ""))
+    lines.append("")
+
+lines += ["### What Needs to Be Done Next", ""]
+if upcoming:
+    for i, item in enumerate(upcoming, 1):
+        br = f" (`{item['branch']}`)" if item["branch"] else ""
+        lines.append(f"{i}. **{item['when']}**{br}: {item['title']}")
+else:
+    lines.append("- All v2 roadmap checklist items are complete!")
+lines.append("")
+
+# Build a concise, copy-pasteable prompt for Antigravity chat.
+prompt_parts = [f"Working on Chain-Risk/chainrisk (tracking #{issue_num}, date {run_date}):"]
+if not sup_ok or sup_findings:
+    prompt_parts.append("")
+    prompt_parts.append("First check Supervisor Bot status:")
+    if not sup_ok:
+        prompt_parts.append("- Fix the failing tests/invariants on `main`.")
+    for f in sup_findings[:5]:
+        prompt_parts.append(f"- Address `{f.get('location', '')}`: {f.get('message', '')}")
+if upcoming:
+    nxt = upcoming[0]
+    prompt_parts.append("")
+    if nxt["is_release"]:
+        prompt_parts.append(f"Prepare the weekly Wednesday release: {nxt['when']} {nxt['title']}. Verify CHANGELOG.md, CI green on main, and wait for my approval before tagging.")
+    else:
+        br = nxt["branch"] or "feat/next-v2-task"
+        prompt_parts.append(f"Implement the next v2 roadmap task on a new branch `{br}` off `main`:")
+        prompt_parts.append(f"- {nxt['title']}")
+        prompt_parts.append("- Keep zero external Go deps (`go.sum` empty), zero `os/exec`/`net/http` in `cmd/` or `internal/`, update tests & CHANGELOG.md, commit with `-s`, and open a PR to `main`.")
+if open_prs:
+    pr_list = ", ".join(f"#{p.get('number')} ({p.get('headRefName', '')})" for p in open_prs[:5])
+    prompt_parts.append("")
+    prompt_parts.append(f"Also note currently open PRs: {pr_list} (branch off `main` unless stacking is needed).")
+
+lines += [
+    "### Ready-to-Paste Prompt for Antigravity",
+    "",
+    "```text",
+    "\n".join(prompt_parts),
+    "```",
+    "",
+]
+
+rendered = "\n".join(lines)
+if out_path:
+    Path(out_path).write_text(rendered, encoding="utf-8")
+else:
+    sys.stdout.write(rendered)
+PY
+    ;;
+
   daily-run)
     REPO="$DEFAULT_REPO"
     ISSUE="$DEFAULT_ISSUE"
     OWNER="$DEFAULT_OWNER"
     BASE="main"
+    MODE="briefing"
     APPLY_MERGE=0
     DRY_RUN=0
     for arg in "$@"; do
@@ -518,19 +717,25 @@ PY
         --issue=*) ISSUE="${arg#*=}" ;;
         --owner=*) OWNER="${arg#*=}" ;;
         --base=*) BASE="${arg#*=}" ;;
+        --mode=*) MODE="${arg#*=}" ;;
         --apply-merge) APPLY_MERGE=1 ;;
         --dry-run) DRY_RUN=1 ;;
         *) echo "error: unknown option for daily-run: $arg" >&2; exit 2 ;;
       esac
     done
+    if [ "$MODE" != "briefing" ] && [ "$MODE" != "auto" ]; then
+      echo "error: --mode must be 'briefing' or 'auto'" >&2
+      exit 2
+    fi
 
     SCRIPT_PATH="${BASH_SOURCE[0]}"
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
     NOW_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    RUN_DATE="$(date -u +%Y-%m-%d)"
     OWNER_HANDLE="@${OWNER#@}"
 
-    echo "==> Thriti Contributor Bot daily run (${NOW_UTC})"
+    echo "==> Thriti Contributor Bot daily run (${NOW_UTC}, mode=${MODE})"
     echo "    repo=${REPO} issue=#${ISSUE} owner=${OWNER_HANDLE} apply_merge=${APPLY_MERGE} dry_run=${DRY_RUN}"
 
     # 1. Fetch tracking issue body & existing coordination comment.
@@ -578,19 +783,45 @@ PY
       fi
     }
 
-    if [ -z "$NEXT_BRANCH" ] && [ "$IS_RELEASE" -eq 1 ]; then
-      MSG="### Thriti Contributor Bot — Weekly Release Ready (${OWNER_HANDLE})\n\nAll tasks preceding **${NEXT_TITLE}** are complete! Please approve and tag the Wednesday release when ready."
-      echo "[INFO] Release milestone ready: ${NEXT_TITLE}"
-      if [ "$DRY_RUN" -eq 0 ]; then
-        gh issue comment "$ISSUE" -R "$REPO" --body "$(printf '%b' "$MSG")"
+    publish_briefing() {
+      gh pr list -R "$REPO" --state open --json number,title,headRefName,baseRefName,isDraft > "${WORK}/open_prs.json"
+      bash "$SCRIPT_PATH" render-briefing \
+        --issue-body="${WORK}/issue_body.md" \
+        --coord-file="${WORK}/coord.json" \
+        --open-prs-json="${WORK}/open_prs.json" \
+        --owner="$OWNER" \
+        --date="$RUN_DATE" \
+        --issue="$ISSUE" \
+        --out="${WORK}/briefing.md"
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        cat "${WORK}/briefing.md" >> "$GITHUB_STEP_SUMMARY"
       fi
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] Daily briefing:"
+        cat "${WORK}/briefing.md"
+        return 0
+      fi
+      local briefing_id
+      briefing_id="$(gh api "repos/${REPO}/issues/${ISSUE}/comments" --paginate \
+        --jq '.[] | select(.body | contains("<!-- thriti-daily-briefing -->")) | .id' | tail -n 1 || true)"
+      if [ -n "$briefing_id" ]; then
+        gh api -X PATCH "repos/${REPO}/issues/comments/${briefing_id}" -F "body=@${WORK}/briefing.md" >/dev/null
+      else
+        gh api -X POST "repos/${REPO}/issues/${ISSUE}/comments" -F "body=@${WORK}/briefing.md" >/dev/null
+      fi
+    }
+
+    if [ -z "$NEXT_BRANCH" ] && [ "$IS_RELEASE" -eq 1 ]; then
+      echo "[INFO] Release milestone ready: ${NEXT_TITLE}"
       publish_coord "{\"last_run\":\"${NOW_UTC}\",\"active_pr\":null,\"active_branch\":null,\"next_item\":\"${NEXT_TITLE}\",\"status\":\"awaiting-release-approval\",\"needs_owner_attention\":true,\"owner\":\"${OWNER_HANDLE}\",\"reason\":\"Wednesday release ready for owner tag/approval.\"}"
+      publish_briefing
       exit 0
     fi
 
     if [ -z "$NEXT_BRANCH" ]; then
       echo "[INFO] No remaining roadmap branch tasks found."
       publish_coord "{\"last_run\":\"${NOW_UTC}\",\"active_pr\":null,\"active_branch\":null,\"next_item\":\"complete\",\"status\":\"idle\",\"needs_owner_attention\":false,\"owner\":\"${OWNER_HANDLE}\",\"reason\":\"\"}"
+      publish_briefing
       exit 0
     fi
 
@@ -612,6 +843,7 @@ PY
         if gh pr merge "$EXISTING_PR" -R "$REPO" --squash --delete-branch; then
           echo "[PASS] Merged PR #${EXISTING_PR} to ${BASE}"
           publish_coord "{\"last_run\":\"${NOW_UTC}\",\"active_pr\":null,\"active_branch\":null,\"last_merged_pr\":${EXISTING_PR},\"next_item\":\"${NEXT_BRANCH}\",\"status\":\"merged\",\"needs_owner_attention\":false,\"owner\":\"${OWNER_HANDLE}\",\"reason\":\"\"}"
+          publish_briefing
           exit 0
         else
           echo "[WARN] gh pr merge rejected; requesting owner permission"
@@ -636,29 +868,42 @@ PY
       else
         publish_coord "{\"last_run\":\"${NOW_UTC}\",\"active_pr\":${EXISTING_PR},\"active_branch\":\"${NEXT_BRANCH}\",\"next_item\":\"${NEXT_BRANCH}\",\"status\":\"ready-to-merge\",\"needs_owner_attention\":false,\"owner\":\"${OWNER_HANDLE}\",\"reason\":\"\"}"
       fi
+      publish_briefing
       exit 0
     fi
 
-    # 5. No open PR for the next task — check Supervisor hold before opening a new PR.
+    # 5. In default key-free briefing mode, publish a clear human summary + copy-paste Antigravity prompt.
+    if [ "$MODE" = "briefing" ]; then
+      SUP_BLOCKING="$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])).get("supervisor",{}); print("1" if (s.get("tests_passed") is False or s.get("blocking") is True or s.get("open_pr")) else "0")' "${WORK}/coord.json")"
+      STATUS="briefing-ready"
+      NEEDS_OWNER="false"
+      REASON=""
+      if [ "$SUP_BLOCKING" -eq 1 ]; then
+        STATUS="held-by-supervisor"
+        NEEDS_OWNER="true"
+        REASON="Supervisor Bot flagged an issue or open PR (#${SUP_PR:-none}) on ${BASE}."
+      fi
+      publish_coord "{\"last_run\":\"${NOW_UTC}\",\"active_pr\":null,\"active_branch\":\"${NEXT_BRANCH}\",\"next_item\":\"${NEXT_BRANCH}\",\"status\":\"${STATUS}\",\"needs_owner_attention\":${NEEDS_OWNER},\"owner\":\"${OWNER_HANDLE}\",\"reason\":$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$REASON")}"
+      publish_briefing
+      exit 0
+    fi
+
+    # 6. Auto mode: check Supervisor hold before invoking local/authenticated Antigravity CLI.
     SUP_BLOCKING="$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])).get("supervisor",{}); print("1" if (s.get("tests_passed") is False or s.get("blocking") is True or s.get("open_pr")) else "0")' "${WORK}/coord.json")"
     if [ "$SUP_BLOCKING" -eq 1 ]; then
       HOLD_MSG="Supervisor Bot reports an active hold or open PR (#${SUP_PR:-none}) on \`${BASE}\`. Waiting for resolution before opening \`${NEXT_BRANCH}\`."
       echo "[HOLD] ${HOLD_MSG}"
-      if [ "$DRY_RUN" -eq 0 ]; then
-        gh issue comment "$ISSUE" -R "$REPO" --body "### Thriti Contributor Bot — Holding Daily PR (${OWNER_HANDLE})"$'\n\n'"${HOLD_MSG}"
-      fi
       publish_coord "{\"last_run\":\"${NOW_UTC}\",\"active_pr\":null,\"active_branch\":\"${NEXT_BRANCH}\",\"next_item\":\"${NEXT_BRANCH}\",\"status\":\"held-by-supervisor\",\"needs_owner_attention\":true,\"owner\":\"${OWNER_HANDLE}\",\"reason\":$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$HOLD_MSG")}"
+      publish_briefing
       exit 0
     fi
 
-    # 6. Check Antigravity CLI availability to implement the next roadmap task on a fresh branch.
+    # 7. Auto mode requires local/cached Antigravity CLI (no API key needed in CI briefing mode).
     if [ "${ANTIGRAVITY_ENABLED:-true}" = "false" ] || ! command -v "$AGY_BIN" >/dev/null 2>&1 || { [ -z "${GEMINI_API_KEY:-}" ] && [ "${ANTIGRAVITY_AUTH_MODE:-auto}" != "cached" ]; }; then
-      HANDOFF_MSG="Ready to open daily v2 roadmap PR for \`${NEXT_BRANCH}\` (${NEXT_TITLE}), but Antigravity CLI (\`agy\`) or \`GEMINI_API_KEY\` is not configured in CI. Please run it locally or configure \`GEMINI_API_KEY\` + \`agy\` on the runner so Thriti can implement and submit the PR automatically."
+      HANDOFF_MSG="No local Antigravity CLI session available for auto mode. Switching to daily briefing for \`${NEXT_BRANCH}\` (${NEXT_TITLE})."
       echo "[SKIP] ${HANDOFF_MSG}"
-      if [ "$DRY_RUN" -eq 0 ]; then
-        gh issue comment "$ISSUE" -R "$REPO" --body "### Thriti Contributor Bot — Needs Runner/Auth (${OWNER_HANDLE})"$'\n\n'"${HANDOFF_MSG}"
-      fi
-      publish_coord "{\"last_run\":\"${NOW_UTC}\",\"active_pr\":null,\"active_branch\":\"${NEXT_BRANCH}\",\"next_item\":\"${NEXT_BRANCH}\",\"status\":\"blocked-no-antigravity\",\"needs_owner_attention\":true,\"owner\":\"${OWNER_HANDLE}\",\"reason\":$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$HANDOFF_MSG")}"
+      publish_coord "{\"last_run\":\"${NOW_UTC}\",\"active_pr\":null,\"active_branch\":\"${NEXT_BRANCH}\",\"next_item\":\"${NEXT_BRANCH}\",\"status\":\"briefing-ready\",\"needs_owner_attention\":false,\"owner\":\"${OWNER_HANDLE}\",\"reason\":\"\"}"
+      publish_briefing
       exit 0
     fi
 

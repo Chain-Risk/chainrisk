@@ -106,31 +106,45 @@ jobs:
             gh api -X POST "repos/${REPO}/issues/${ISSUE_NUM}/comments" -F "body=@${work}/coord_md.md" >/dev/null
           fi
 
+          # Refresh living Daily Briefing comment with updated checklist progress & next prompt.
+          gh issue view "$ISSUE_NUM" -R "$REPO" --json body --jq '.body' > "${work}/body_latest.md"
+          gh pr list -R "$REPO" --state open --json number,title,headRefName,baseRefName,isDraft > "${work}/open_prs.json"
+          bash scripts/thriti-bot.sh extract-coord --comment-body="${work}/coord_md.md" --out="${work}/coord_latest.json"
+          run_date="$(date -u +%Y-%m-%d)"
+          bash scripts/thriti-bot.sh render-briefing \
+            --issue-body="${work}/body_latest.md" \
+            --coord-file="${work}/coord_latest.json" \
+            --open-prs-json="${work}/open_prs.json" \
+            --owner="$BOT_OWNER" \
+            --date="$run_date" \
+            --issue="$ISSUE_NUM" \
+            --out="${work}/briefing.md"
+          cat "${work}/briefing.md" >> "$GITHUB_STEP_SUMMARY"
+          briefing_id="$(gh api "repos/${REPO}/issues/${ISSUE_NUM}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- thriti-daily-briefing -->")) | .id' | tail -n 1 || true)"
+          if [ -n "$briefing_id" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${briefing_id}" -F "body=@${work}/briefing.md" >/dev/null
+          else
+            gh api -X POST "repos/${REPO}/issues/${ISSUE_NUM}/comments" -F "body=@${work}/briefing.md" >/dev/null
+          fi
+
   daily-pr:
-    name: Daily v2 Roadmap PR & Merge Coordinator
+    name: Daily Briefing & v2 Roadmap Coordinator
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       pull-requests: write
       issues: write
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Run Thriti daily coordinator
+      - name: Run Thriti daily briefing & merge check (no API key required)
         env:
           GH_TOKEN: ${{ github.token }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          ANTIGRAVITY_MODEL: ${{ vars.ANTIGRAVITY_MODEL }}
           THRITI_REPO: ${{ github.repository }}
           THRITI_ISSUE: ${{ vars.THRITI_ISSUE || '30' }}
           BOT_OWNER: ${{ vars.BOT_OWNER || 'jijo-OO7' }}
@@ -138,7 +152,7 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          args=(--repo="$THRITI_REPO" --issue="$THRITI_ISSUE" --owner="$BOT_OWNER")
+          args=(--mode=briefing --repo="$THRITI_REPO" --issue="$THRITI_ISSUE" --owner="$BOT_OWNER")
           if [ "$APPLY_MERGE" = "true" ]; then
             args+=(--apply-merge)
           fi

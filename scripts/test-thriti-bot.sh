@@ -125,4 +125,32 @@ bash "$THRITI" evaluate-merge --pr-json="${TMP}/pr_fail.json" --coord-file="${TM
 assert_eq "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["decision"])' "${TMP}/eval_fail.json")" "needs-permission" "failed CI gates merge"
 assert_contains "${TMP}/eval_fail.json" "Test, Vet and Build" "names failing required check"
 
+# 6. render-briefing emits key-free human summary + ready-to-paste Antigravity prompt.
+cat > "${TMP}/open_prs.json" <<'EOF'
+[
+  {"number": 31, "title": "feat(ci): add Supervisor Bot", "headRefName": "feat/v2-supervisor-bot", "baseRefName": "main", "isDraft": false}
+]
+EOF
+bash "$THRITI" update-coord --role=supervisor \
+  --json='{"tests_passed":true,"finding_count":1,"findings":[{"severity":"high","category":"eol-version","location":"go.mod:3","message":"Go directive 1.24.3 is EOL.","fix":"Upgrade to Go 1.27."}],"open_pr":null,"blocking":false}' \
+  --format=json --out="${TMP}/coord_brief.json"
+bash "$THRITI" render-briefing \
+  --issue-body="${TMP}/issue_after1.md" \
+  --coord-file="${TMP}/coord_brief.json" \
+  --open-prs-json="${TMP}/open_prs.json" \
+  --owner=jijo-OO7 \
+  --date=2027-01-02 \
+  --issue=30 \
+  --out="${TMP}/briefing.md"
+assert_contains "${TMP}/briefing.md" "No API keys required" "briefing states zero API keys"
+assert_contains "${TMP}/briefing.md" "1/3" "briefing reports roadmap progress"
+assert_contains "${TMP}/briefing.md" "in 4 days" "briefing computes Wednesday countdown"
+assert_contains "${TMP}/briefing.md" "fix/policy-scope-override" "briefing includes next task branch"
+assert_contains "${TMP}/briefing.md" "go.mod:3" "briefing surfaces Supervisor finding"
+assert_contains "${TMP}/briefing.md" "Ready-to-Paste Prompt for Antigravity" "briefing includes Antigravity prompt"
+if grep -q "GEMINI_API_KEY" "${TMP}/briefing.md"; then
+  echo "FAIL: briefing must not nag about GEMINI_API_KEY" >&2
+  exit 1
+fi
+
 echo "OK: all thriti-bot.sh self-tests passed."
