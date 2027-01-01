@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: write
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -71,41 +72,81 @@ jobs:
             echo "agy_status=${agy_status}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Open or update supervisor PR (never push to main)
+      - name: Open or update supervisor PR & coordinate with Thriti
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUM: ${{ vars.THRITI_ISSUE || '30' }}
+          BOT_OWNER: ${{ vars.BOT_OWNER || 'jijo-OO7' }}
           FINDING_COUNT: ${{ steps.bot.outputs.finding_count }}
           TESTS_PASSED: ${{ steps.bot.outputs.tests_passed }}
           AGY_STATUS: ${{ steps.bot.outputs.agy_status }}
         run: |
           set -euo pipefail
           rm -rf .supervisor-report/supervisor-findings.json .supervisor-report/antigravity-response.md
-          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
-            echo "No repository changes produced by Supervisor Bot."
-            exit 0
-          fi
-
           run_date="$(date -u +%Y-%m-%d)"
-          branch="bot/supervisor-${run_date}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          now_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          owner_handle="@${BOT_OWNER#@}"
+          open_pr="null"
+          blocking="false"
+          reason=""
 
-          git checkout -B "$branch"
-          git add -A -- ':!.supervisor-report'
-          if git diff --cached --quiet; then
-            echo "Only untracked report files changed; skipping PR."
-            exit 0
+          if [ "$TESTS_PASSED" != "true" ]; then
+            blocking="true"
+            reason="Supervisor Bot detected failing tests/invariants on main; Thriti should hold auto-merge."
           fi
 
-          git commit -s -m "chore(bot): supervisor check ${run_date} (${FINDING_COUNT} findings)"
-          git push --force-with-lease -u origin "$branch"
+          # Open/update bot PR if tracked files changed (never push directly to main).
+          if ! git diff --quiet; then
+            branch="bot/supervisor-${run_date}"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          title="chore(bot): supervisor findings & changelog (${run_date})"
-          pr_body="$(cat .supervisor-report/supervisor-summary.md 2>/dev/null || echo 'Automated Antigravity Supervisor Bot update.')"
-          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
-          if [ -n "$existing" ]; then
-            gh pr edit "$existing" --title "$title" --body "$pr_body"
-            echo "Updated PR #${existing}"
+            git checkout -B "$branch"
+            git add -A -- ':!.supervisor-report'
+            if ! git diff --cached --quiet; then
+              git commit -s -m "chore(bot): supervisor check ${run_date} (${FINDING_COUNT} findings)"
+              git push --force-with-lease -u origin "$branch"
+
+              title="chore(bot): supervisor findings & changelog (${run_date})"
+              pr_body="$(cat .supervisor-report/supervisor-summary.md 2>/dev/null || echo 'Automated Antigravity Supervisor Bot update.')"
+              pr_body="${pr_body}"$'\n\n---\n'"**Coordination:** ${owner_handle} — please review and grant permission to merge this Supervisor Bot PR to \`main\`. **Thriti** has been notified to hold roadmap auto-merges while this PR is open."
+              existing="$(gh pr list -R "$REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')"
+              if [ -n "$existing" ]; then
+                gh pr edit "$existing" -R "$REPO" --title "$title" --body "$pr_body"
+                open_pr="$existing"
+                echo "Updated PR #${existing}"
+              else
+                pr_url="$(gh pr create -R "$REPO" --base main --head "$branch" --title "$title" --body "$pr_body")"
+                open_pr="$(echo "$pr_url" | grep -oE '[0-9]+$' || echo 'null')"
+                echo "Created PR ${pr_url}"
+              fi
+              blocking="true"
+              reason="Supervisor Bot PR #${open_pr} awaiting ${owner_handle} permission to merge to main."
+            fi
+          fi
+
+          # Publish shared Supervisor state for Thriti on the v2 tracking issue.
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          coord_id="$(gh api "repos/${REPO}/issues/${ISSUE_NUM}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- chainrisk-bot-coordination:start -->")) | .id' | tail -n 1 || true)"
+          if [ -n "$coord_id" ]; then
+            gh api "repos/${REPO}/issues/comments/${coord_id}" --jq '.body' > "${work}/coord_comment.md"
           else
-            gh pr create --base main --head "$branch" --title "$title" --body "$pr_body"
+            : > "${work}/coord_comment.md"
+          fi
+          bash scripts/thriti-bot.sh extract-coord --comment-body="${work}/coord_comment.md" --out="${work}/coord.json"
+          patch="$(python3 -c 'import json,sys; print(json.dumps({"last_run":sys.argv[1],"date":sys.argv[2],"tests_passed":sys.argv[3]=="true","finding_count":int(sys.argv[4]),"antigravity_status":sys.argv[5],"open_pr":None if sys.argv[6]=="null" else int(sys.argv[6]),"blocking":sys.argv[7]=="true","owner":sys.argv[8],"reason":sys.argv[9]}))' \
+            "$now_utc" "$run_date" "$TESTS_PASSED" "$FINDING_COUNT" "$AGY_STATUS" "$open_pr" "$blocking" "$owner_handle" "$reason")"
+          bash scripts/thriti-bot.sh update-coord --coord-file="${work}/coord.json" --role=supervisor \
+            --json="$patch" --format=markdown --out="${work}/coord_md.md"
+          if [ -n "$coord_id" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${coord_id}" -F "body=@${work}/coord_md.md" >/dev/null
+          else
+            gh api -X POST "repos/${REPO}/issues/${ISSUE_NUM}/comments" -F "body=@${work}/coord_md.md" >/dev/null
+          fi
+
+          if [ "$TESTS_PASSED" != "true" ]; then
+            gh issue comment "$ISSUE_NUM" -R "$REPO" --body "### Antigravity Supervisor Bot — Main Health Alert (${owner_handle})"$'\n\n'"Tests or invariants failed on \`main\`. Thriti has been placed on hold until resolved. Check the workflow run summary for details."
           fi
