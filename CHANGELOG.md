@@ -2,6 +2,15 @@
 
 All notable changes to `chainrisk` are documented here.
 
+## [Unreleased]
+
+### Added
+- **Antigravity Supervisor Bot** (`scripts/supervise-main.sh`, `scripts/test-supervise-main.sh`, `.github/workflows/supervisor.yml`): monitors `main` on push and daily at `04:00 UTC`, verifies hard invariants (`go.sum` empty, zero `os/exec`/`net/http` in `cmd/` & `internal/`), runs `go mod verify`, `gofmt`, `go vet`, `go test -race -cover`, and static build, detects deprecated Go patterns, EOL Go versions (`go.mod` / `Dockerfile`), and GitHub Action SHA/version drift, invokes Antigravity CLI (`agy -p`) when available & authenticated (`GEMINI_API_KEY` or cached creds), updates `CHANGELOG.md` idempotently, and opens a PR on `bot/supervisor-YYYY-MM-DD` (never pushing directly to `main`).
+- **v2 tracking issue & roadmap** ([#30](https://github.com/Chain-Risk/chainrisk/issues/30)): captures full CLI v1.2.2 audit findings, branch-per-feature/issue policy, daily PR cadence, and weekly Wednesday release schedule through `v2.0.0` GA (Wed 2027-02-03).
+
+### Changed
+- Documented branching, daily PR / weekly Wednesday release cadence, and Supervisor Bot usage in `CONTRIBUTING.md`.
+
 ## v1.2.2 (2026-12-31)
 
 ### Fixed

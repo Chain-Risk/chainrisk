@@ -1,0 +1,111 @@
+name: Antigravity Supervisor Bot
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      apply_fixes:
+        description: "Allow Antigravity CLI (when installed & authenticated) to apply verified fixes"
+        type: boolean
+        required: false
+        default: false
+      call_antigravity:
+        description: "Invoke Antigravity CLI (agy -p) when findings or test failures occur"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supervisor-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  supervise:
+    name: Supervise Main Tests, Deprecations & Changelog
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run Supervisor Bot
+        id: bot
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTIGRAVITY_MODEL: ${{ vars.ANTIGRAVITY_MODEL }}
+          ANTIGRAVITY_ENABLED: ${{ github.event_name == 'workflow_dispatch' && inputs.call_antigravity == false && 'false' || 'true' }}
+          APPLY_FIXES: ${{ github.event_name == 'workflow_dispatch' && inputs.apply_fixes == true && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          extra_args=(--soft-fail --report-dir=.supervisor-report)
+          if [ "$APPLY_FIXES" = "true" ]; then
+            extra_args+=(--apply-fixes)
+          fi
+          bash scripts/supervise-main.sh "${extra_args[@]}"
+          if [ -f .supervisor-report/supervisor-summary.md ]; then
+            cat .supervisor-report/supervisor-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          finding_count="$(python3 -c 'import json; print(json.load(open(".supervisor-report/supervisor-report.json"))["finding_count"])')"
+          tests_passed="$(python3 -c 'import json; print(str(json.load(open(".supervisor-report/supervisor-report.json"))["tests_passed"]).lower())')"
+          agy_status="$(python3 -c 'import json; print(json.load(open(".supervisor-report/supervisor-report.json"))["antigravity_status"])')"
+          {
+            echo "finding_count=${finding_count}"
+            echo "tests_passed=${tests_passed}"
+            echo "agy_status=${agy_status}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open or update supervisor PR (never push to main)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINDING_COUNT: ${{ steps.bot.outputs.finding_count }}
+          TESTS_PASSED: ${{ steps.bot.outputs.tests_passed }}
+          AGY_STATUS: ${{ steps.bot.outputs.agy_status }}
+        run: |
+          set -euo pipefail
+          rm -rf .supervisor-report/supervisor-findings.json .supervisor-report/antigravity-response.md
+          if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
+            echo "No repository changes produced by Supervisor Bot."
+            exit 0
+          fi
+
+          run_date="$(date -u +%Y-%m-%d)"
+          branch="bot/supervisor-${run_date}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$branch"
+          git add -A -- ':!.supervisor-report'
+          if git diff --cached --quiet; then
+            echo "Only untracked report files changed; skipping PR."
+            exit 0
+          fi
+
+          git commit -s -m "chore(bot): supervisor check ${run_date} (${FINDING_COUNT} findings)"
+          git push --force-with-lease -u origin "$branch"
+
+          title="chore(bot): supervisor findings & changelog (${run_date})"
+          pr_body="$(cat .supervisor-report/supervisor-summary.md 2>/dev/null || echo 'Automated Antigravity Supervisor Bot update.')"
+          existing="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "$title" --body "$pr_body"
+            echo "Updated PR #${existing}"
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body "$pr_body"
+          fi

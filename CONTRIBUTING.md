@@ -39,8 +39,23 @@ go test -fuzz=FuzzSanitizeTerminal -fuzztime=10s ./internal/sanitize
 - [`docs/EXAMPLES.md`](docs/EXAMPLES.md) — runnable examples under [`examples/`](examples/)
 - [`THREAT_MODEL.md`](THREAT_MODEL.md) & [`SECURITY.md`](SECURITY.md) — threat model and vulnerability reporting
 
+## Branching, Release Cadence & Supervisor Bot
+
+- **One branch per feature or issue:** never push directly to `main` (protected by repository ruleset). Use Conventional prefixes: `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`, or `bot/supervisor-YYYY-MM-DD`.
+- **Daily PR cadence & weekly Wednesday releases:** land small, focused PRs daily; cut tagged releases every **Wednesday** via `.github/workflows/release.yml` (tracked for v2 in [Issue #30](https://github.com/Chain-Risk/chainrisk/issues/30)).
+- **Antigravity Supervisor Bot** ([`scripts/supervise-main.sh`](scripts/supervise-main.sh), [`.github/workflows/supervisor.yml`](.github/workflows/supervisor.yml)): runs on pushes to `main` and daily at `04:00 UTC`. It verifies hard invariants and tests, detects deprecated Go patterns, EOL Go versions (`go.mod` / `Dockerfile`), and workflow SHA/version drift, invokes Antigravity CLI (`agy -p`) when installed and authenticated (`GEMINI_API_KEY` or cached credentials), updates `CHANGELOG.md` under `## [Unreleased]`, and opens/updates a PR instead of pushing directly to `main`.
+
+```bash
+# Run locally in dry-run mode
+scripts/supervise-main.sh --dry-run
+
+# Run supervisor self-tests
+scripts/test-supervise-main.sh
+```
+
 ## Commits & Pull Requests
 
 - Use Conventional Commit subjects (`<= 72` chars).
 - Keep PRs small and focused, with unit tests for behavior changes.
 - Add a DCO sign-off trailer to every commit (`git commit -s`). Cryptographic commit signing (`-S`) is optional and not enforced by repository rulesets.
+
