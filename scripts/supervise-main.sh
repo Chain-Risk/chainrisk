@@ -489,6 +489,28 @@ if findings:
 if agy_response:
     lines += ["### Antigravity Analysis & Proposed Fixes", "", agy_response, ""]
 
+if (not tests_passed) or findings:
+    prompt_lines = [
+        f"ChainRisk Supervisor Bot ({run_date}) found the following on `main` (tracking #30):",
+        "",
+    ]
+    if not tests_passed:
+        prompt_lines.append("- Some tests or hard invariants failed on `main`. Please diagnose and fix them first.")
+    for f in findings:
+        prompt_lines.append(f"- [{f['severity'].upper()}] `{f['file']}:{f['line']}` ({f['category']}): {f['message']} Suggested fix: {f['fix']}")
+    prompt_lines += [
+        "",
+        "Please create a focused branch from `main`, implement the minimal verified fixes respecting zero external Go deps (`go.sum` empty), no `os/exec`/`net/http` in `cmd/` or `internal/`, update `CHANGELOG.md`, run tests, sign commits with `-s`, and open a PR to `main`.",
+    ]
+    lines += [
+        "### Ready-to-Paste Antigravity Prompt",
+        "",
+        "```text",
+        "\n".join(prompt_lines),
+        "```",
+        "",
+    ]
+
 summary_md.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 PY
 

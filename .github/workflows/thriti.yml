@@ -1,0 +1,162 @@
+name: Thriti Contributor Bot
+
+on:
+  schedule:
+    # Runs daily after Antigravity Supervisor Bot (04:00 UTC) completes.
+    - cron: "30 5 * * *"
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      apply_merge:
+        description: "Allow Thriti to squash-merge PRs automatically when all gates pass"
+        type: boolean
+        required: false
+        default: true
+      dry_run:
+        description: "Run in dry-run mode without editing issues or opening/merging PRs"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: thriti-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync-checklist:
+    name: Update v2 Roadmap Checklist on Merge
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Sync tracking issue checklist & coordination status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUM: ${{ vars.THRITI_ISSUE || '30' }}
+          BOT_OWNER: ${{ vars.BOT_OWNER || 'jijo-OO7' }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+
+          gh issue view "$ISSUE_NUM" -R "$REPO" --json body --jq '.body' > "${work}/body.md"
+          bash scripts/thriti-bot.sh sync-checklist \
+            --issue-body="${work}/body.md" \
+            --out-body="${work}/body_updated.md" \
+            --pr="$PR_NUM" \
+            --branch="$HEAD_BRANCH" \
+            --title="$PR_TITLE" \
+            --sha="$MERGE_SHA" \
+            --out-status="${work}/status.json"
+
+          updated="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["updated"])' "${work}/status.json")"
+          completed="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["completed"])' "${work}/status.json")"
+          total="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["total"])' "${work}/status.json")"
+          next_item="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["next_item"] or "")' "${work}/status.json")"
+          next_is_rel="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["next_is_release"])' "${work}/status.json")"
+
+          if [ "$updated" = "True" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/${ISSUE_NUM}" -F "body=@${work}/body_updated.md" >/dev/null
+            note="Thriti auto-updated the v2 roadmap checklist after merging PR #${PR_NUM} (\`${HEAD_BRANCH}\`): **${completed}/${total}** complete."
+            if [ "$next_is_rel" = "True" ]; then
+              note="${note}"$'\n\n'"@${BOT_OWNER} — next unchecked item is a Wednesday release milestone: ${next_item}. Please review and tag when ready!"
+            fi
+            gh issue comment "$ISSUE_NUM" -R "$REPO" --body "$note"
+          else
+            echo "No matching unchecked checklist item for branch '${HEAD_BRANCH}'."
+          fi
+
+          # Update shared coordination marker.
+          coord_id="$(gh api "repos/${REPO}/issues/${ISSUE_NUM}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- chainrisk-bot-coordination:start -->")) | .id' | tail -n 1 || true)"
+          if [ -n "$coord_id" ]; then
+            gh api "repos/${REPO}/issues/comments/${coord_id}" --jq '.body' > "${work}/coord_comment.md"
+          else
+            : > "${work}/coord_comment.md"
+          fi
+          bash scripts/thriti-bot.sh extract-coord --comment-body="${work}/coord_comment.md" --out="${work}/coord.json"
+          now_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          needs_owner="false"
+          [ "$next_is_rel" = "True" ] && needs_owner="true"
+          patch="$(python3 -c 'import json,sys; print(json.dumps({"last_run":sys.argv[1],"active_pr":None,"last_merged_pr":int(sys.argv[2]),"status":"checklist-synced","next_item":sys.argv[3],"needs_owner_attention":sys.argv[4]=="true","owner":"@"+sys.argv[5],"reason":"Wednesday release milestone ready." if sys.argv[4]=="true" else ""}))' \
+            "$now_utc" "$PR_NUM" "${next_item:-n/a}" "$needs_owner" "$BOT_OWNER")"
+          bash scripts/thriti-bot.sh update-coord --coord-file="${work}/coord.json" --role=thriti \
+            --json="$patch" --format=markdown --out="${work}/coord_md.md"
+          if [ -n "$coord_id" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${coord_id}" -F "body=@${work}/coord_md.md" >/dev/null
+          else
+            gh api -X POST "repos/${REPO}/issues/${ISSUE_NUM}/comments" -F "body=@${work}/coord_md.md" >/dev/null
+          fi
+
+          # Refresh living Daily Briefing comment with updated checklist progress & next prompt.
+          gh issue view "$ISSUE_NUM" -R "$REPO" --json body --jq '.body' > "${work}/body_latest.md"
+          gh pr list -R "$REPO" --state open --json number,title,headRefName,baseRefName,isDraft > "${work}/open_prs.json"
+          bash scripts/thriti-bot.sh extract-coord --comment-body="${work}/coord_md.md" --out="${work}/coord_latest.json"
+          run_date="$(date -u +%Y-%m-%d)"
+          bash scripts/thriti-bot.sh render-briefing \
+            --issue-body="${work}/body_latest.md" \
+            --coord-file="${work}/coord_latest.json" \
+            --open-prs-json="${work}/open_prs.json" \
+            --owner="$BOT_OWNER" \
+            --date="$run_date" \
+            --issue="$ISSUE_NUM" \
+            --out="${work}/briefing.md"
+          cat "${work}/briefing.md" >> "$GITHUB_STEP_SUMMARY"
+          briefing_id="$(gh api "repos/${REPO}/issues/${ISSUE_NUM}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- thriti-daily-briefing -->")) | .id' | tail -n 1 || true)"
+          if [ -n "$briefing_id" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${briefing_id}" -F "body=@${work}/briefing.md" >/dev/null
+          else
+            gh api -X POST "repos/${REPO}/issues/${ISSUE_NUM}/comments" -F "body=@${work}/briefing.md" >/dev/null
+          fi
+
+  daily-pr:
+    name: Daily Briefing & v2 Roadmap Coordinator
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Run Thriti daily briefing & merge check (no API key required)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          THRITI_REPO: ${{ github.repository }}
+          THRITI_ISSUE: ${{ vars.THRITI_ISSUE || '30' }}
+          BOT_OWNER: ${{ vars.BOT_OWNER || 'jijo-OO7' }}
+          APPLY_MERGE: ${{ github.event_name == 'workflow_dispatch' && inputs.apply_merge == false && 'false' || 'true' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          args=(--mode=briefing --repo="$THRITI_REPO" --issue="$THRITI_ISSUE" --owner="$BOT_OWNER")
+          if [ "$APPLY_MERGE" = "true" ]; then
+            args+=(--apply-merge)
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          bash scripts/thriti-bot.sh daily-run "${args[@]}"
