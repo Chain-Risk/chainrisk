@@ -92,3 +92,53 @@ func TestFleetAndV12Features(t *testing.T) {
 		t.Fatalf("expected EPSS & KEV details in output:\n%s", out.String())
 	}
 }
+
+func TestVulnImpactWaivers(t *testing.T) {
+	dir := t.TempDir()
+	sbomPath := filepath.Join(dir, "app.cdx.json")
+	sbomJSON := `{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"bom-ref":"app","name":"app","version":"1.0.0"}},"components":[{"bom-ref":"lib-lodash","name":"lodash","version":"4.17.20","purl":"pkg:npm/lodash@4.17.20"}],"dependencies":[{"ref":"app","dependsOn":["lib-lodash"]}]}`
+	vulnPath := filepath.Join(dir, "trivy.json")
+	vulnJSON := `{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-2021-23337","PkgName":"lodash","InstalledVersion":"4.17.20","Severity":"HIGH","PkgIdentifier":{"PURL":"pkg:npm/lodash@4.17.20"}}]}]}`
+	if err := os.WriteFile(sbomPath, []byte(sbomJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(vulnPath, []byte(vulnJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without waiver, both blast and chokepoints fail with ErrPolicyFailed.
+	var out, errBuf bytes.Buffer
+	baseOpts := Options{
+		NoColor:             true,
+		VulnReportPath:      vulnPath,
+		HasFailOnVulnImpact: true,
+		FailOnVulnImpact:    1,
+	}
+	if err := RunBlast(sbomPath, "lodash", nil, &out, &errBuf, baseOpts); !errors.Is(err, ErrPolicyFailed) {
+		t.Fatalf("expected ErrPolicyFailed for unwaived blast, got %v", err)
+	}
+	out.Reset()
+	if err := RunChokepoints(sbomPath, nil, &out, &errBuf, baseOpts); !errors.Is(err, ErrPolicyFailed) {
+		t.Fatalf("expected ErrPolicyFailed for unwaived chokepoints, got %v", err)
+	}
+
+	// Waiving by either canonical package key or raw SPDXID/bom-ref suppresses both.
+	for _, waiverKey := range []string{"pkg:npm/lodash", "lib-lodash"} {
+		t.Run("waive_"+waiverKey, func(t *testing.T) {
+			policyPath := filepath.Join(dir, "policy.json")
+			if err := os.WriteFile(policyPath, []byte(`{"ignore":[{"key":"`+waiverKey+`","reason":"triaged"}]}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opts := baseOpts
+			opts.PolicyPath = policyPath
+			out.Reset()
+			if err := RunBlast(sbomPath, "lodash", nil, &out, &errBuf, opts); err != nil {
+				t.Fatalf("expected waived blast to pass for %q, got %v", waiverKey, err)
+			}
+			out.Reset()
+			if err := RunChokepoints(sbomPath, nil, &out, &errBuf, opts); err != nil {
+				t.Fatalf("expected waived chokepoints to pass for %q, got %v", waiverKey, err)
+			}
+		})
+	}
+}
