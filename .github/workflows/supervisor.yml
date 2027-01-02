@@ -83,14 +83,14 @@ jobs:
             reason="Supervisor Bot detected failing tests/invariants on main; Thriti should hold auto-merge."
           fi
 
-          # Open/update bot PR if tracked files changed (never push directly to main).
-          if ! git diff --quiet; then
+          # Open/update bot PR if tracked/unignored files changed (never push directly to main).
+          if [ -n "$(git status --porcelain)" ]; then
             branch="bot/supervisor-${run_date}"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
             git checkout -B "$branch"
-            git add -A -- ':!.supervisor-report'
+            git add -A
             if ! git diff --cached --quiet; then
               git commit -s -m "chore(bot): supervisor check ${run_date} (${FINDING_COUNT} findings)"
               git push --force-with-lease -u origin "$branch"
