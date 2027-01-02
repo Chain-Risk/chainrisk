@@ -200,6 +200,16 @@ func RunMetrics(file string, stdin io.Reader, stdout, stderr io.Writer, opts Opt
 	if opts.FailOnCopyleft && m.CopyleftCount > 0 {
 		return wrapSanitizedErr(fmt.Errorf("%w: detected %d copyleft-licensed package(s)", ErrPolicyFailed, m.CopyleftCount))
 	}
+	d := g.Diagnostics
+	if opts.FailOnCycles && d.CycleCount > 0 {
+		return wrapSanitizedErr(fmt.Errorf("%w: detected %d dependency cycle SCC(s)", ErrPolicyFailed, d.CycleCount))
+	}
+	if opts.FailOnDangling && d.DanglingRefs > 0 {
+		return wrapSanitizedErr(fmt.Errorf("%w: detected %d dangling relationship(s)", ErrPolicyFailed, d.DanglingRefs))
+	}
+	if opts.HasMinPURLCoverage && d.PURLCoveragePct < opts.MinPURLCoverage {
+		return wrapSanitizedErr(fmt.Errorf("%w: PURL coverage %.1f%% < minimum %.1f%%", ErrPolicyFailed, d.PURLCoveragePct, opts.MinPURLCoverage))
+	}
 	return nil
 }
 

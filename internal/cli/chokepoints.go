@@ -81,6 +81,9 @@ func RunChokepoints(file string, stdin io.Reader, stdout, stderr io.Writer, opts
 			if _, waived := waivers[graph.CanonicalPackageKey(pkg)]; waived {
 				continue
 			}
+			if _, waived := waivers[cp.SPDXID]; waived {
+				continue
+			}
 			if _, has := vulns.ByPackageID[cp.SPDXID]; has && cp.TotalDownstream >= opts.FailOnVulnImpact {
 				vulnBreach = cp
 				break

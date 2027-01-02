@@ -13,6 +13,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,5 +94,53 @@ func TestRunMetricsFormatsAndVulns(t *testing.T) {
 	}
 	if !strings.Contains(blastOut.String(), "Reachability Risk:") {
 		t.Fatalf("expected Reachability Risk line in blast output:\n%s", blastOut.String())
+	}
+}
+
+func TestRunMetricsPolicyThresholds(t *testing.T) {
+	dir := t.TempDir()
+	// SBOM with a cycle (a <-> b), dangling ref (c -> missing), and 0% PURL coverage.
+	sbomPath := filepath.Join(dir, "issues.spdx.json")
+	sbomJSON := `{
+		"packages": [
+			{"SPDXID": "SPDXRef-a", "name": "a"},
+			{"SPDXID": "SPDXRef-b", "name": "b"},
+			{"SPDXID": "SPDXRef-c", "name": "c"}
+		],
+		"relationships": [
+			{"spdxElementId": "SPDXRef-a", "relatedSpdxElement": "SPDXRef-b", "relationshipType": "DEPENDS_ON"},
+			{"spdxElementId": "SPDXRef-b", "relatedSpdxElement": "SPDXRef-a", "relationshipType": "DEPENDS_ON"},
+			{"spdxElementId": "SPDXRef-c", "relatedSpdxElement": "SPDXRef-missing", "relationshipType": "DEPENDS_ON"}
+		]
+	}`
+	if err := os.WriteFile(sbomPath, []byte(sbomJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name       string
+		policyJSON string
+		wantSubstr string
+	}{
+		{name: "failOnCycles from policy", policyJSON: `{"failOnCycles":true}`, wantSubstr: "cycle"},
+		{name: "failOnDangling from policy", policyJSON: `{"failOnDangling":true}`, wantSubstr: "dangling"},
+		{name: "minPurlCoverage from policy", policyJSON: `{"minPurlCoverage":50}`, wantSubstr: "PURL coverage"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			policyPath := filepath.Join(dir, tc.wantSubstr+".json")
+			if err := os.WriteFile(policyPath, []byte(tc.policyJSON), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out, errBuf bytes.Buffer
+			err := RunMetrics(sbomPath, nil, &out, &errBuf, Options{NoColor: true, PolicyPath: policyPath})
+			if !errors.Is(err, ErrPolicyFailed) {
+				t.Fatalf("expected ErrPolicyFailed, got %v", err)
+			}
+			if !strings.Contains(err.Error(), tc.wantSubstr) {
+				t.Fatalf("expected %q in error, got %q", tc.wantSubstr, err.Error())
+			}
+		})
 	}
 }
