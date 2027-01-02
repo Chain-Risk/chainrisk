@@ -36,6 +36,7 @@ type Options struct {
 	NoFollow               bool
 	MaxFileBytes           int64
 	Scope                  string
+	HasScope               bool
 	IncludeContains        bool
 	MaxNodes               int
 	MaxEdges               int
@@ -112,7 +113,7 @@ func applyPolicy(opts *Options, stderr io.Writer) (map[string]policy.Waiver, err
 	if err != nil {
 		return nil, wrapSanitizedErr(fmt.Errorf("failed to load policy %s: %w", opts.PolicyPath, err))
 	}
-	if opts.Scope == "" && cfg.Scope != "" {
+	if !opts.HasScope && opts.Scope == "" && cfg.Scope != "" {
 		opts.Scope = cfg.Scope
 	}
 	if !opts.IncludeContains && cfg.IncludeContains != nil {

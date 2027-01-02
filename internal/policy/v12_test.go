@@ -40,4 +40,8 @@ func TestPolicyProfiles(t *testing.T) {
 	if _, err = ParseBytes([]byte(`{"extends":"unknown"}`)); err == nil {
 		t.Fatal("expected error for unknown policy profile")
 	}
+
+	if _, err = ParseBytes([]byte(`{"scope":"bogus"}`)); err == nil {
+		t.Fatal("expected error for invalid policy scope")
+	}
 }
