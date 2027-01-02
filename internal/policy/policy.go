@@ -147,6 +147,11 @@ func ParseBytes(data []byte) (*Config, error) {
 	if err := applyProfile(&cfg); err != nil {
 		return nil, err
 	}
+	switch cfg.Scope {
+	case "", "runtime", "dev", "build", "all":
+	default:
+		return nil, fmt.Errorf("invalid policy scope %q (allowed: runtime, dev, build, all)", cfg.Scope)
+	}
 	if cfg.MinPURLCoverage != nil && (*cfg.MinPURLCoverage < 0 || *cfg.MinPURLCoverage > 100) {
 		return nil, errors.New("policy minPurlCoverage must be between 0 and 100")
 	}

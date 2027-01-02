@@ -361,3 +361,59 @@ func TestPhase5CycloneDXAndCrossFormatDiff(t *testing.T) {
 		t.Errorf("expected JSON-only hint for XML, got stderr=%q", stderr.String())
 	}
 }
+
+func TestPolicyScopeOverrideCLI(t *testing.T) {
+	dir := t.TempDir()
+	scopePolicy := filepath.Join(dir, "scope.json")
+	if err := os.WriteFile(scopePolicy, []byte(`{"scope":"all"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	auditPolicy := filepath.Join(dir, "audit.json")
+	if err := os.WriteFile(auditPolicy, []byte(`{"extends":"audit-only"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name      string
+		args      []string
+		wantCode  int
+		wantScope string
+	}{
+		{
+			name:      "policy scope applies when --scope omitted",
+			args:      []string{"inspect", "--policy=" + scopePolicy, "--format=json", sampleSBOM},
+			wantCode:  ExitOK,
+			wantScope: `"scope": "all"`,
+		},
+		{
+			name:      "audit-only extends applies all scope when --scope omitted",
+			args:      []string{"inspect", "--policy=" + auditPolicy, "--format=json", sampleSBOM},
+			wantCode:  ExitOK,
+			wantScope: `"scope": "all"`,
+		},
+		{
+			name:      "explicit --scope=runtime overrides policy scope",
+			args:      []string{"inspect", "--policy=" + scopePolicy, "--scope=runtime", "--format=json", sampleSBOM},
+			wantCode:  ExitOK,
+			wantScope: `"scope": "runtime"`,
+		},
+		{
+			name:     "explicit empty --scope fails with exit 2",
+			args:     []string{"inspect", "--scope=", "--format=json", sampleSBOM},
+			wantCode: ExitUsage,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tc.args, strings.NewReader(""), &stdout, &stderr)
+			if code != tc.wantCode {
+				t.Fatalf("exit code = %d, want %d (stderr=%q)", code, tc.wantCode, stderr.String())
+			}
+			if tc.wantScope != "" && !strings.Contains(stdout.String(), tc.wantScope) {
+				t.Fatalf("expected %s in output:\n%s", tc.wantScope, stdout.String())
+			}
+		})
+	}
+}

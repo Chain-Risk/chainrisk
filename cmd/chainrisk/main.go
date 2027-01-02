@@ -164,6 +164,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeSBOMInfoHelp(stderr)
 			return ExitUsage
 		}
+		markExplicitCommonFlags(fs, &opts)
 		if err := validateCommonOptions(&opts); err != nil {
 			writeError(stderr, err.Error())
 			writeSBOMInfoHelp(stderr)
@@ -209,6 +210,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeBlastHelp(stderr)
 			return ExitUsage
 		}
+		markExplicitCommonFlags(fs, &opts)
 		if err := validateCommonOptions(&opts); err != nil {
 			writeError(stderr, err.Error())
 			writeBlastHelp(stderr)
@@ -267,6 +269,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeMetricsHelp(stderr)
 			return ExitUsage
 		}
+		markExplicitCommonFlags(fs, &opts)
 		if err := validateCommonOptions(&opts); err != nil {
 			writeError(stderr, err.Error())
 			writeMetricsHelp(stderr)
@@ -304,6 +307,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeFleetHelp(stderr)
 			return ExitUsage
 		}
+		markExplicitCommonFlags(fs, &opts)
 		if err := validateCommonOptions(&opts); err != nil {
 			writeError(stderr, err.Error())
 			writeFleetHelp(stderr)
@@ -345,6 +349,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeChokepointsHelp(stderr)
 			return ExitUsage
 		}
+		markExplicitCommonFlags(fs, &opts)
 		if err := validateCommonOptions(&opts); err != nil {
 			writeError(stderr, err.Error())
 			writeChokepointsHelp(stderr)
@@ -387,6 +392,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			writeDiffHelp(stderr)
 			return ExitUsage
 		}
+		markExplicitCommonFlags(fs, &opts)
 		if err := validateCommonOptions(&opts); err != nil {
 			writeError(stderr, err.Error())
 			writeDiffHelp(stderr)
@@ -527,7 +533,7 @@ func registerCommonFlags(fs *flag.FlagSet, opts *cli.Options, defaultNoColor boo
 	fs.StringVar(&opts.RootDir, "root-dir", "", "confine file reads/writes to directory (os.Root)")
 	fs.BoolVar(&opts.NoFollow, "no-follow", false, "refuse to follow symlinks on input files")
 	fs.Int64Var(&opts.MaxFileBytes, "max-file-size", 0, "max SBOM input size in bytes (0 uses 64 MiB default)")
-	fs.StringVar(&opts.Scope, "scope", string(graph.ScopeRuntime), "dependency scope: runtime, dev, build, all")
+	fs.StringVar(&opts.Scope, "scope", "", "dependency scope: runtime, dev, build, all (default: runtime)")
 	fs.BoolVar(&opts.IncludeContains, "include-contains", false, "include CONTAINS relationships in dependency graph")
 	fs.IntVar(&opts.MaxNodes, "max-nodes", 0, "max graph nodes (0 uses 250000 default)")
 	fs.IntVar(&opts.MaxEdges, "max-edges", 0, "max graph edges (0 uses 1000000 default)")
@@ -541,6 +547,14 @@ func registerCommonFlags(fs *flag.FlagSet, opts *cli.Options, defaultNoColor boo
 	fs.StringVar(&opts.VulnReportPath, "vuln-report", "", "path to offline Trivy, Grype, OSV, or OpenVEX JSON report")
 }
 
+func markExplicitCommonFlags(fs *flag.FlagSet, opts *cli.Options) {
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "scope" {
+			opts.HasScope = true
+		}
+	})
+}
+
 func validateCommonOptions(opts *cli.Options) error {
 	opts.NoColor = cli.IsColorDisabled(opts.NoColor)
 	if opts.MaxFileBytes < 0 {
@@ -551,6 +565,9 @@ func validateCommonOptions(opts *cli.Options) error {
 	}
 	if opts.MaxDiagramNodes < 0 {
 		return errors.New("--max-diagram-nodes must be >= 0")
+	}
+	if opts.HasScope && opts.Scope == "" {
+		return errors.New(`invalid scope "" (allowed: runtime, dev, build, all)`)
 	}
 	if _, err := graph.ParseScope(opts.Scope); err != nil {
 		return err

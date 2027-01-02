@@ -84,3 +84,53 @@ func TestRunPolicyCheckAndExplain(t *testing.T) {
 		t.Fatal("expected error for missing policy file")
 	}
 }
+
+func TestPolicyScopeOverridePrecedence(t *testing.T) {
+	dir := t.TempDir()
+	auditPath := filepath.Join(dir, "audit.json")
+	if err := os.WriteFile(auditPath, []byte(`{"extends":"audit-only"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scopePath := filepath.Join(dir, "scope.json")
+	if err := os.WriteFile(scopePath, []byte(`{"scope":"all"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var stderr bytes.Buffer
+
+	// Unset scope inherits policy "scope": "all".
+	opts := Options{PolicyPath: scopePath}
+	if _, err := applyPolicy(&opts, &stderr); err != nil {
+		t.Fatalf("applyPolicy scope failed: %v", err)
+	}
+	if opts.Scope != "all" {
+		t.Fatalf("expected policy scope \"all\", got %q", opts.Scope)
+	}
+
+	// Unset scope inherits "extends": "audit-only" -> "all".
+	opts = Options{PolicyPath: auditPath}
+	if _, err := applyPolicy(&opts, &stderr); err != nil {
+		t.Fatalf("applyPolicy audit-only failed: %v", err)
+	}
+	if opts.Scope != "all" {
+		t.Fatalf("expected audit-only scope \"all\", got %q", opts.Scope)
+	}
+
+	// Explicit --scope=runtime overrides policy "scope": "all".
+	opts = Options{PolicyPath: scopePath, Scope: "runtime", HasScope: true}
+	if _, err := applyPolicy(&opts, &stderr); err != nil {
+		t.Fatalf("applyPolicy explicit runtime failed: %v", err)
+	}
+	if opts.Scope != "runtime" {
+		t.Fatalf("expected explicit scope \"runtime\" to override policy, got %q", opts.Scope)
+	}
+
+	// Direct Go caller passing Scope without HasScope also keeps its explicit scope.
+	opts = Options{PolicyPath: scopePath, Scope: "dev"}
+	if _, err := applyPolicy(&opts, &stderr); err != nil {
+		t.Fatalf("applyPolicy caller scope failed: %v", err)
+	}
+	if opts.Scope != "dev" {
+		t.Fatalf("expected caller scope \"dev\" to override policy, got %q", opts.Scope)
+	}
+}
